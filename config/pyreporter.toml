@@ -1,0 +1,16 @@
+[node]
+call = "N0CALL-10"
+name = "pyReporter APRS Node"
+locator = ""
+
+[kiss]
+transport = "disabled"
+tcp_host = "127.0.0.1"
+tcp_port = 8001
+default_port = 0
+
+[web]
+host = "127.0.0.1"
+port = 8090
+# Generate with: pyreporter generate-admin-token
+admin_token = ""

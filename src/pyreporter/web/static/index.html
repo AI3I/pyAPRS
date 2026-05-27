@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pyReporter Admin</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="shell">
+  <section class="topbar">
+    <div>
+      <h1>pyReporter</h1>
+      <p id="health">Checking service...</p>
+    </div>
+    <button id="logout" class="secondary">Logout</button>
+  </section>
+
+  <section id="login" class="panel">
+    <h2>Admin Access</h2>
+    <form id="login-form">
+      <label for="token">Token</label>
+      <input id="token" name="token" type="password" autocomplete="current-password">
+      <button type="submit">Login</button>
+    </form>
+    <p id="login-error" class="error"></p>
+  </section>
+
+  <section id="dashboard" class="dashboard hidden">
+    <article class="panel">
+      <h2>Node</h2>
+      <dl>
+        <dt>Call</dt><dd id="node-call">-</dd>
+        <dt>Name</dt><dd id="node-name">-</dd>
+        <dt>Locator</dt><dd id="node-locator">-</dd>
+      </dl>
+    </article>
+    <article class="panel">
+      <h2>RF Input</h2>
+      <dl>
+        <dt>Transport</dt><dd id="kiss-transport">-</dd>
+        <dt>KISS TCP</dt><dd id="kiss-tcp">-</dd>
+        <dt>Port</dt><dd id="kiss-port">-</dd>
+      </dl>
+    </article>
+    <article class="panel">
+      <h2>APRS</h2>
+      <dl>
+        <dt>Runtime</dt><dd id="aprs-runtime">-</dd>
+        <dt>Receive</dt><dd id="aprs-receive">-</dd>
+        <dt>APRS-IS</dt><dd id="aprs-is">-</dd>
+      </dl>
+    </article>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
