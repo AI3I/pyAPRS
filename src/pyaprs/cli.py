@@ -1,4 +1,4 @@
-"""Command-line helpers for pyReporter."""
+"""Command-line helpers for pyAPRS."""
 from __future__ import annotations
 
 import argparse
@@ -15,15 +15,15 @@ from .config import generate_admin_token, load_config
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="pyreporter")
-    parser.add_argument("--config", default="config/pyreporter.toml")
+    parser = argparse.ArgumentParser(prog="pyaprs")
+    parser.add_argument("--config", default="config/pyaprs.toml")
     parser.add_argument("--log-level", default="INFO")
-    parser.add_argument("--version", action="version", version=f"pyReporter {__version__}")
+    parser.add_argument("--version", action="version", version=f"pyAPRS {__version__}")
     sub = parser.add_subparsers(dest="command")
 
     decode = sub.add_parser("decode-ax25-hex", help="Decode a hex AX.25 UI packet as APRS")
     decode.add_argument("packet_hex", help="AX.25 frame bytes as hexadecimal text")
-    sub.add_parser("serve-web", help="Run the pyReporter web administration service")
+    sub.add_parser("serve-web", help="Run the pyAPRS web administration service")
     sub.add_parser("generate-admin-token", help="Generate a token for [web].admin_token")
     sub.add_parser("generate-admin-password", help="Generate an initial SYSOP password")
     hash_pw = sub.add_parser("hash-password", help="Hash an admin password for [web].admin_password_hash")
@@ -93,7 +93,7 @@ async def _cmd_serve_web(config_path: str) -> None:
         static_dir=app.static_dir,
     )
     await server.start()
-    print(f"pyReporter web admin listening on http://{cfg.web.host}:{cfg.web.port}/")
+    print(f"pyAPRS web admin listening on http://{cfg.web.host}:{cfg.web.port}/")
     try:
         await asyncio.Event().wait()
     finally:

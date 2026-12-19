@@ -1,4 +1,4 @@
-"""Configuration model for pyReporter."""
+"""Configuration model for pyAPRS."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -19,7 +19,7 @@ except ModuleNotFoundError:  # pragma: no cover
 @dataclass(slots=True)
 class NodeConfig:
     call: str = "N0CALL-10"
-    name: str = "pyReporter APRS Node"
+    name: str = "pyAPRS APRS Node"
     locator: str = ""
     latitude: float = 0.0
     longitude: float = 0.0
@@ -72,7 +72,7 @@ class BeaconConfig:
     interval_seconds: int = 1800
     destination: str = "APRS"
     path: str = "WIDE1-1,WIDE2-1"
-    text: str = ">pyReporter APRS node"
+    text: str = ">pyAPRS APRS node"
     symbol_table: str = "/"
     symbol_code: str = ">"
     include_position: bool = True

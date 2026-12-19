@@ -1,4 +1,4 @@
-"""pyReporter web administration app."""
+"""pyAPRS web administration app."""
 from __future__ import annotations
 
 import json
@@ -590,7 +590,7 @@ class WebApp:
         }
 
     def _restart(self) -> HTTPResponse:
-        if os.environ.get("PYREPORTER_ALLOW_SELF_RESTART", "0") != "1":
+        if os.environ.get("PYAPRS_ALLOW_SELF_RESTART", "0") != "1":
             return HTTPResponse.json(
                 {"error": "service restart is not enabled"},
                 status=503,

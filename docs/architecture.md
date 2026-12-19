@@ -1,27 +1,27 @@
 # Architecture Notes
 
-pyReporter starts as a separate APRS/reporting codebase, not a pyBulletin
+pyAPRS starts as a separate APRS/reporting codebase, not a pyPBBS
 feature branch.
 
 ## Shared Building Blocks
 
-Copied from pyBulletin:
+Copied from pyPBBS:
 
-- `pyreporter.ax25.frame`: AX.25 address and frame encode/decode
-- `pyreporter.ax25.hdlc`: HDLC/FCS helpers for raw modem channels
-- `pyreporter.transport.kiss`: KISS framing encode/decode
+- `pyaprs.ax25.frame`: AX.25 address and frame encode/decode
+- `pyaprs.ax25.hdlc`: HDLC/FCS helpers for raw modem channels
+- `pyaprs.transport.kiss`: KISS framing encode/decode
 
 These are intentionally pure-codec modules with no BBS dependency.
 
 ## Separate Responsibilities
 
-pyBulletin:
+pyPBBS:
 
 - connected-mode AX.25 BBS sessions
 - Telnet and web/sysop services
 - users, messages, files, forwarding
 
-pyReporter:
+pyAPRS:
 
 - APRS UI-frame receive/parse
 - APRS object/item/status/message/weather handling
@@ -30,7 +30,7 @@ pyReporter:
 
 ## Product Shape
 
-pyReporter should become a full APRS node system, not just a passive packet
+pyAPRS should become a full APRS node system, not just a passive packet
 viewer. The core runtime should be built around APRS station state, RF channel
 state, APRS-IS state, and policy decisions. Transport implementations should
 feed decoded AX.25 frames into that APRS runtime and accept outbound UI frames
@@ -55,20 +55,20 @@ Expected node roles:
 
 Dire Wolf KISS TCP should be the first runtime input. It keeps hardware
 support broad across SHARI, DINAH, Masters RA/DRA, DigiRig Mobile, CM108/CM119,
-and normal soundcard interfaces while pyReporter grows APRS-specific behavior.
+and normal soundcard interfaces while pyAPRS grows APRS-specific behavior.
 
 ## RF Backend Direction
 
-The RF layer should keep the same practical nuance as pyBulletin:
+The RF layer should keep the same practical nuance as pyPBBS:
 
 - `kiss_tcp`: first-class path for Dire Wolf, soundmodem, and network KISS
   servers. This is the recommended first deployment path for Kits4Hams SHARI /
   SA818 systems and most soundcard interfaces.
 - `kiss_serial`: hardware KISS TNCs and serial/Bluetooth TNCs.
 - `afsk`: native Bell 202 userspace modem path copied or factored from
-  pyBulletin only after the APRS runtime is stable.
+  pyPBBS only after the APRS runtime is stable.
 
-Native AFSK should reuse pyBulletin's proven boundaries where possible:
+Native AFSK should reuse pyPBBS's proven boundaries where possible:
 
 - AX.25/HDLC framing helpers
 - Bell 202 RX/TX audio path
@@ -83,7 +83,7 @@ with a logical port/channel and make APRS-specific decisions above that layer.
 
 ## Micro-Node Target
 
-pyReporter should explicitly support small unattended nodes:
+pyAPRS should explicitly support small unattended nodes:
 
 - Raspberry Pi plus Kits4Hams SHARI/SA818-style radio boards
 - Pi plus USB soundcard, DigiRig, DINAH/PAUL, Masters RA/DRA, URI/RIM-style

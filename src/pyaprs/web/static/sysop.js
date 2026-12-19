@@ -1,4 +1,4 @@
-const tokenKey = "pyreporter_admin_token";
+const tokenKey = "pyaprs_admin_token";
 let refreshTimer = null;
 let configLoaded = false;
 

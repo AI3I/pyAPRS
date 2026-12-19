@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from pyreporter.callsign import is_valid_callsign, normalize_callsign
-from pyreporter.grid import grid_from_latlon, latlon_from_grid
+from pyaprs.callsign import is_valid_callsign, normalize_callsign
+from pyaprs.grid import grid_from_latlon, latlon_from_grid
 
 
 def test_callsign_validation_accepts_ham_calls_and_sysop_pseudo_call():

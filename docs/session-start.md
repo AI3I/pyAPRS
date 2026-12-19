@@ -1,12 +1,12 @@
-# pyReporter Session Start Notes
+# pyAPRS Session Start Notes
 
-We are starting a new, independent project named `pyReporter` under
-`~/GitHub/pyReporter`.
+We are starting a new, independent project named `pyAPRS` under
+`~/GitHub/pyAPRS`.
 
-The intent is to build something adjacent to pyBulletin, but for APRS instead
+The intent is to build something adjacent to pyPBBS, but for APRS instead
 of BBS operation. It should reuse practical packet-radio building blocks from
-pyBulletin where they are cleanly separable, while keeping APRS-specific
-features out of pyBulletin.
+pyPBBS where they are cleanly separable, while keeping APRS-specific
+features out of pyPBBS.
 
 ## Product Goal
 
@@ -19,12 +19,12 @@ Build a full APRS node/reporting suite with:
 - micro-node deployment support for Raspberry Pi and Kits4Hams SHARI /
   SA818-style hardware
 - APRS protocol fluency targeting APRS 1.0.1, 1.1, and practical 1.2 updates
-- later KISS serial, native AFSK reuse from pyBulletin, APRS-IS, beaconing,
+- later KISS serial, native AFSK reuse from pyPBBS, APRS-IS, beaconing,
   objects/items, weather, telemetry, messaging, and igate/digipeat policy
 
-## Relationship To pyBulletin
+## Relationship To pyPBBS
 
-pyBulletin remains the BBS:
+pyPBBS remains the BBS:
 
 - connected-mode AX.25 sessions
 - Telnet access
@@ -32,7 +32,7 @@ pyBulletin remains the BBS:
 - B2F/FBB forwarding
 - sysop console for BBS administration
 
-pyReporter should become the APRS tool:
+pyAPRS should become the APRS tool:
 
 - APRS UI-frame parsing
 - heard APRS stations
@@ -47,26 +47,26 @@ the same service.
 
 Important RF design point: Dire Wolf KISS TCP is the first supported path, but
 not the only intended path. Keep KISS TCP, KISS serial, and native AFSK as peer
-transport backends feeding the same APRS runtime. pyBulletin's native AFSK,
+transport backends feeding the same APRS runtime. pyPBBS's native AFSK,
 HDLC, audio, PTT selector, and RF doctor/test patterns are intended future
-source material for pyReporter once APRS application behavior is stable.
+source material for pyAPRS once APRS application behavior is stable.
 
 ## Building Blocks Carried Over
 
-Initial scaffold carries over these pyBulletin modules into the `pyreporter`
+Initial scaffold carries over these pyPBBS modules into the `pyaprs`
 namespace:
 
-- `pyreporter.ax25.frame`: AX.25 address/frame encode and decode
-- `pyreporter.ax25.hdlc`: HDLC/FCS helpers
-- `pyreporter.transport.kiss`: KISS framing codec
-- `pyreporter.web_server`: pure-stdlib HTTP/WebSocket server
+- `pyaprs.ax25.frame`: AX.25 address/frame encode and decode
+- `pyaprs.ax25.hdlc`: HDLC/FCS helpers
+- `pyaprs.transport.kiss`: KISS framing codec
+- `pyaprs.web_server`: pure-stdlib HTTP/WebSocket server
 
-New pyReporter-specific modules:
+New pyAPRS-specific modules:
 
-- `pyreporter.aprs`: basic APRS parser for AX.25 UI frames
-- `pyreporter.config`: small config model
-- `pyreporter.web.app`: token-protected admin API and static UI
-- `pyreporter.cli`: CLI entry point with `serve-web`, token generation, and
+- `pyaprs.aprs`: basic APRS parser for AX.25 UI frames
+- `pyaprs.config`: small config model
+- `pyaprs.web.app`: token-protected admin API and static UI
+- `pyaprs.cli`: CLI entry point with `serve-web`, token generation, and
   AX.25 hex decode helper
 
 ## Current Scaffold Status
@@ -75,7 +75,7 @@ Implemented:
 
 - Python package metadata
 - basic README
-- config file at `config/pyreporter.toml`
+- config file at `config/pyaprs.toml`
 - `SYSOP` username/password web admin scaffold
 - static admin dashboard shell
 - APRS parser for plain-text AX.25 UI frames
@@ -88,10 +88,10 @@ Useful commands before the package is installed:
 
 ```bash
 python3 -m pytest -q
-PYTHONPATH=src python3 -m pyreporter.cli generate-admin-token
-PYTHONPATH=src python3 -m pyreporter.cli generate-admin-password
-PYTHONPATH=src python3 -m pyreporter.cli hash-password
-PYTHONPATH=src python3 -m pyreporter.cli --config config/pyreporter.toml serve-web
+PYTHONPATH=src python3 -m pyaprs.cli generate-admin-token
+PYTHONPATH=src python3 -m pyaprs.cli generate-admin-password
+PYTHONPATH=src python3 -m pyaprs.cli hash-password
+PYTHONPATH=src python3 -m pyaprs.cli --config config/pyaprs.toml serve-web
 ```
 
 Not implemented yet:
@@ -128,7 +128,7 @@ Kits4Hams SHARI / SA818 boards:
 - normal USB soundcards with VOX or external PTT
 
 Native AFSK should be considered later after the APRS application shape is
-stable. When that starts, use pyBulletin's Bell 202 audio, HDLC, logical RF
+stable. When that starts, use pyPBBS's Bell 202 audio, HDLC, logical RF
 port, and PTT selector work as the reference instead of inventing a second RF
 stack.
 

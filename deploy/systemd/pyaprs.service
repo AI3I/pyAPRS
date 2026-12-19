@@ -1,0 +1,22 @@
+[Unit]
+Description=pyAPRS APRS node web service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pyaprs
+Group=pyaprs
+WorkingDirectory=/opt/pyAPRS
+Environment=PYTHONPATH=/opt/pyAPRS/src
+Environment=PYAPRS_ALLOW_SELF_RESTART=1
+ExecStart=/usr/local/bin/pyaprs-python -m pyaprs.cli --config /opt/pyAPRS/config/pyaprs.toml serve-web
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/pyAPRS /var/log/pyaprs
+
+[Install]
+WantedBy=multi-user.target

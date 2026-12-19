@@ -1,4 +1,4 @@
-"""Authentication helpers for pyReporter."""
+"""Authentication helpers for pyAPRS."""
 from __future__ import annotations
 
 import hashlib

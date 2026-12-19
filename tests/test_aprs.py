@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from pyreporter.aprs import parse_ax25_ui, parse_info
-from pyreporter.ax25.frame import AX25Address, AX25Frame
+from pyaprs.aprs import parse_ax25_ui, parse_info
+from pyaprs.ax25.frame import AX25Address, AX25Frame
 
 
 def test_parse_status_packet():
@@ -76,7 +76,7 @@ def test_parse_ax25_ui_packet():
     frame = AX25Frame.ui(
         dest=AX25Address.parse("APRS"),
         src=AX25Address.parse("AI3I-7"),
-        info=b">pyReporter test",
+        info=b">pyAPRS test",
         repeaters=[AX25Address.parse("WIDE1-1")],
     )
 

@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from pyreporter.aprs import parse_info
-from pyreporter.ax25.frame import AX25Address, AX25Frame
-from pyreporter.config import KissConfig
-from pyreporter.runtime import KissTCPReceiver, aprs_is_passcode, parse_aprs_is_line
-from pyreporter.store import APRSHeardStore
+from pyaprs.aprs import parse_info
+from pyaprs.ax25.frame import AX25Address, AX25Frame
+from pyaprs.config import KissConfig
+from pyaprs.runtime import KissTCPReceiver, aprs_is_passcode, parse_aprs_is_line
+from pyaprs.store import APRSHeardStore
 
 
 def test_heard_store_records_latest_station_state():
@@ -93,7 +93,7 @@ def test_kiss_receiver_handles_ax25_ui_frame():
     frame = AX25Frame.ui(
         dest=AX25Address.parse("APRS"),
         src=AX25Address.parse("AI3I-7"),
-        info=b">pyReporter test",
+        info=b">pyAPRS test",
     )
 
     receiver._handle_kiss_frame(0, 0, frame.encode())
@@ -110,7 +110,7 @@ def test_kiss_receiver_ignores_other_ports():
     frame = AX25Frame.ui(
         dest=AX25Address.parse("APRS"),
         src=AX25Address.parse("AI3I-7"),
-        info=b">pyReporter test",
+        info=b">pyAPRS test",
     )
 
     receiver._handle_kiss_frame(0, 0, frame.encode())

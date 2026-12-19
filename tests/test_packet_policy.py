@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from pyreporter.aprs import parse_info
-from pyreporter.config import BeaconConfig, DigipeaterConfig, NodeConfig
-from pyreporter.packet import build_position_beacon, build_status_packet, build_weather_packet
-from pyreporter.policy import DigipeaterPolicy
-from pyreporter.runtime import build_beacon_packet
+from pyaprs.aprs import parse_info
+from pyaprs.config import BeaconConfig, DigipeaterConfig, NodeConfig
+from pyaprs.packet import build_position_beacon, build_status_packet, build_weather_packet
+from pyaprs.policy import DigipeaterPolicy
+from pyaprs.runtime import build_beacon_packet
 
 
 def test_build_status_packet_as_ax25_ui_frame():
@@ -23,14 +23,14 @@ def test_build_position_beacon_round_trips_through_parser():
         latitude=40.0,
         longitude=-75.0,
         path="WIDE1-1",
-        comment="pyReporter",
+        comment="pyAPRS",
     )
     parsed = parse_info(source=packet.source, destination=packet.destination, info=packet.info)
 
     assert parsed is not None
     assert parsed.latitude == 40.0
     assert parsed.longitude == -75.0
-    assert parsed.comment == "pyReporter"
+    assert parsed.comment == "pyAPRS"
 
 
 def test_build_weather_packet_round_trips_weather_fields():

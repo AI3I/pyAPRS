@@ -466,7 +466,7 @@ class HTTPServer:
         lines = [f"HTTP/1.1 {resp.status} {status_text}"]
         lines.append(f"content-length: {len(resp.body)}")
         lines.append("connection: keep-alive")
-        lines.append("x-powered-by: pyReporter")
+        lines.append("x-powered-by: pyAPRS")
         for k, v in resp.headers.items():
             lines.append(f"{k}: {v}")
         lines.append("")

@@ -1,4 +1,4 @@
-/var/log/pyreporter/*.log /opt/pyReporter/logs/*.log {
+/var/log/pyaprs/*.log /opt/pyAPRS/logs/*.log {
     weekly
     rotate 8
     missingok

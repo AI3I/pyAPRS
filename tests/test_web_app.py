@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import json
 
-from pyreporter import __version__
-from pyreporter.aprs import parse_info
-from pyreporter.auth import hash_password, verify_password
-from pyreporter.cli import _apply_default_aprs_is_filter
-from pyreporter.config import AppConfig, load_config
-from pyreporter.store import APRSHeardStore
-from pyreporter.web.app import WebApp
-from pyreporter.web_server import HTTPRequest
+from pyaprs import __version__
+from pyaprs.aprs import parse_info
+from pyaprs.auth import hash_password, verify_password
+from pyaprs.cli import _apply_default_aprs_is_filter
+from pyaprs.config import AppConfig, load_config
+from pyaprs.store import APRSHeardStore
+from pyaprs.web.app import WebApp
+from pyaprs.web_server import HTTPRequest
 
 
 def _request(path: str, *, method: str = "GET", body: bytes = b"", token: str = "") -> HTTPRequest:
@@ -102,7 +102,7 @@ async def test_sysop_route_serves_console():
 
     assert response is not None
     assert response.status == 200
-    assert b"pyReporter SysOp" in response.body
+    assert b"pyAPRS SysOp" in response.body
     assert b'<label for="callsign">Callsign</label>' in response.body
     assert b'value="SYSOP"' not in response.body
     assert response.body.index(b'id="cfg-node-latitude"') < response.body.index(b'id="cfg-node-longitude"')
@@ -313,7 +313,7 @@ async def test_admin_stations_with_session():
 
 
 async def test_admin_change_password_persists_config(tmp_path):
-    config_path = tmp_path / "pyreporter.toml"
+    config_path = tmp_path / "pyaprs.toml"
     config_path.write_text(
         "\n".join([
             "[web]",
@@ -351,7 +351,7 @@ async def test_admin_change_password_persists_config(tmp_path):
 
 
 async def test_admin_config_endpoint_persists_aprs_sections(tmp_path):
-    config_path = tmp_path / "pyreporter.toml"
+    config_path = tmp_path / "pyaprs.toml"
     config_path.write_text(
         "\n".join([
             "[web]",
@@ -426,7 +426,7 @@ async def test_admin_config_endpoint_persists_aprs_sections(tmp_path):
 
 
 async def test_admin_config_endpoint_rejects_invalid_node_callsign(tmp_path):
-    config_path = tmp_path / "pyreporter.toml"
+    config_path = tmp_path / "pyaprs.toml"
     config_path.write_text(
         "\n".join([
             "[web]",
@@ -457,7 +457,7 @@ async def test_admin_config_endpoint_rejects_invalid_node_callsign(tmp_path):
 
 
 async def test_admin_can_add_and_delete_additional_users(tmp_path):
-    config_path = tmp_path / "pyreporter.toml"
+    config_path = tmp_path / "pyaprs.toml"
     config_path.write_text(
         "\n".join([
             "[web]",
@@ -601,7 +601,7 @@ async def test_admin_grid_helper_endpoints():
 
 
 async def test_admin_aprs_is_receive_only_wizard_persists_safe_config(tmp_path):
-    config_path = tmp_path / "pyreporter.toml"
+    config_path = tmp_path / "pyaprs.toml"
     config_path.write_text(
         "\n".join([
             "[node]",
@@ -682,7 +682,7 @@ async def test_admin_kiss_test_endpoint_uses_submitted_config(monkeypatch):
             "transport": kiss_cfg.transport,
         }
 
-    monkeypatch.setattr("pyreporter.web.app.test_kiss_tcp_connection", fake_test)
+    monkeypatch.setattr("pyaprs.web.app.test_kiss_tcp_connection", fake_test)
     login = await app.handle_request(_request(
         "/api/admin/login",
         method="POST",
@@ -911,7 +911,7 @@ async def test_admin_policy_simulator_reports_digipeat_decision_without_recordin
 
 
 async def test_admin_micro_node_profile_persists_safe_defaults(tmp_path):
-    config_path = tmp_path / "pyreporter.toml"
+    config_path = tmp_path / "pyaprs.toml"
     config_path.write_text(
         "\n".join([
             "[web]",

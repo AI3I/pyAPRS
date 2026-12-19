@@ -1,6 +1,6 @@
 # APRS Protocol Target
 
-pyReporter should speak APRS as a node, not merely display packet text.
+pyAPRS should speak APRS as a node, not merely display packet text.
 
 ## Specification Baseline
 
@@ -56,7 +56,7 @@ Configuration and runtime behavior should eventually cover:
 
 ## WX3in1-Inspired Feature Backlog
 
-Microsat WX3in1 Mini-class devices are useful practical targets for pyReporter
+Microsat WX3in1 Mini-class devices are useful practical targets for pyAPRS
 because they combine APRS client, digipeater, iGate, weather, and monitor roles
 in one node. Feature parity should be approached as operator-visible modules:
 

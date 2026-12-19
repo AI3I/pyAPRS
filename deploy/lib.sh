@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Shared deployment functions for pyReporter.
+# Shared deployment functions for pyAPRS.
 
-PYREPORTER_USER="${PYREPORTER_USER:-pyreporter}"
-PYREPORTER_GROUP="${PYREPORTER_GROUP:-$PYREPORTER_USER}"
-PYREPORTER_APP_DIR="${PYREPORTER_APP_DIR:-/opt/pyReporter}"
-PYREPORTER_SERVICE_NAME="${PYREPORTER_SERVICE_NAME:-pyreporter.service}"
-PYREPORTER_SYSTEMD_DIR="${PYREPORTER_SYSTEMD_DIR:-/etc/systemd/system}"
-PYREPORTER_CONFIG_SRC="${PYREPORTER_CONFIG_SRC:-config/pyreporter.toml}"
-PYREPORTER_CONFIG_DEST="${PYREPORTER_CONFIG_DEST:-$PYREPORTER_APP_DIR/config/pyreporter.toml}"
-PYREPORTER_PYTHON_LINK="${PYREPORTER_PYTHON_LINK:-/usr/local/bin/pyreporter-python}"
-PYREPORTER_PKG_AUTO_INSTALL="${PYREPORTER_PKG_AUTO_INSTALL:-1}"
-PYREPORTER_CONFIG_BACKUP_DIR="${PYREPORTER_CONFIG_BACKUP_DIR:-$PYREPORTER_APP_DIR/config/backups}"
-PYREPORTER_LOGROTATE_DIR="${PYREPORTER_LOGROTATE_DIR:-/etc/logrotate.d}"
-PYREPORTER_ADMIN_BOOTSTRAP_NOTE="${PYREPORTER_ADMIN_BOOTSTRAP_NOTE:-/root/pyreporter-initial-sysop.txt}"
+PYAPRS_USER="${PYAPRS_USER:-pyaprs}"
+PYAPRS_GROUP="${PYAPRS_GROUP:-$PYAPRS_USER}"
+PYAPRS_APP_DIR="${PYAPRS_APP_DIR:-/opt/pyAPRS}"
+PYAPRS_SERVICE_NAME="${PYAPRS_SERVICE_NAME:-pyaprs.service}"
+PYAPRS_SYSTEMD_DIR="${PYAPRS_SYSTEMD_DIR:-/etc/systemd/system}"
+PYAPRS_CONFIG_SRC="${PYAPRS_CONFIG_SRC:-config/pyaprs.toml}"
+PYAPRS_CONFIG_DEST="${PYAPRS_CONFIG_DEST:-$PYAPRS_APP_DIR/config/pyaprs.toml}"
+PYAPRS_PYTHON_LINK="${PYAPRS_PYTHON_LINK:-/usr/local/bin/pyaprs-python}"
+PYAPRS_PKG_AUTO_INSTALL="${PYAPRS_PKG_AUTO_INSTALL:-1}"
+PYAPRS_CONFIG_BACKUP_DIR="${PYAPRS_CONFIG_BACKUP_DIR:-$PYAPRS_APP_DIR/config/backups}"
+PYAPRS_LOGROTATE_DIR="${PYAPRS_LOGROTATE_DIR:-/etc/logrotate.d}"
+PYAPRS_ADMIN_BOOTSTRAP_NOTE="${PYAPRS_ADMIN_BOOTSTRAP_NOTE:-/root/pyaprs-initial-sysop.txt}"
 
 repo_root() {
   local src
@@ -23,8 +23,8 @@ repo_root() {
   cd "$(dirname "$src")/.." && pwd
 }
 
-log() { printf '[pyreporter] %s\n' "$*"; }
-die() { printf '[pyreporter] ERROR: %s\n' "$*" >&2; exit 1; }
+log() { printf '[pyaprs] %s\n' "$*"; }
+die() { printf '[pyaprs] ERROR: %s\n' "$*" >&2; exit 1; }
 
 require_root() {
   [ "$(id -u)" -eq 0 ] || die "run as root"
@@ -38,7 +38,7 @@ pkg_manager() {
 }
 
 install_packages() {
-  [ "$PYREPORTER_PKG_AUTO_INSTALL" = "1" ] || return 0
+  [ "$PYAPRS_PKG_AUTO_INSTALL" = "1" ] || return 0
   [ "$#" -gt 0 ] || return 0
   local mgr missing=()
   mgr="$(pkg_manager)" || die "no supported package manager found"
@@ -84,31 +84,31 @@ selected_python_bin() {
 ensure_supported_python() {
   local current
   current="$(selected_python_bin)" || die "Python 3.10+ is required"
-  ln -sf "$current" "$PYREPORTER_PYTHON_LINK"
+  ln -sf "$current" "$PYAPRS_PYTHON_LINK"
 }
 
 ensure_group() {
-  getent group "$PYREPORTER_GROUP" >/dev/null || groupadd --system "$PYREPORTER_GROUP"
+  getent group "$PYAPRS_GROUP" >/dev/null || groupadd --system "$PYAPRS_GROUP"
 }
 
 ensure_user() {
-  if ! id -u "$PYREPORTER_USER" >/dev/null 2>&1; then
-    useradd --system --home-dir "$PYREPORTER_APP_DIR" --gid "$PYREPORTER_GROUP" --shell /usr/sbin/nologin "$PYREPORTER_USER"
+  if ! id -u "$PYAPRS_USER" >/dev/null 2>&1; then
+    useradd --system --home-dir "$PYAPRS_APP_DIR" --gid "$PYAPRS_GROUP" --shell /usr/sbin/nologin "$PYAPRS_USER"
   fi
 }
 
 ensure_rf_membership() {
   for group in dialout audio lock; do
-    getent group "$group" >/dev/null 2>&1 && usermod -aG "$group" "$PYREPORTER_USER" || true
+    getent group "$group" >/dev/null 2>&1 && usermod -aG "$group" "$PYAPRS_USER" || true
   done
 }
 
 ensure_layout() {
-  install -d -o "$PYREPORTER_USER" -g "$PYREPORTER_GROUP" "$PYREPORTER_APP_DIR"
-  install -d -o "$PYREPORTER_USER" -g "$PYREPORTER_GROUP" "$PYREPORTER_APP_DIR/config"
-  install -d -o "$PYREPORTER_USER" -g "$PYREPORTER_GROUP" "$PYREPORTER_APP_DIR/data"
-  install -d -o "$PYREPORTER_USER" -g "$PYREPORTER_GROUP" "$PYREPORTER_APP_DIR/logs"
-  install -d -o "$PYREPORTER_USER" -g "$PYREPORTER_GROUP" -m 0750 /var/log/pyreporter
+  install -d -o "$PYAPRS_USER" -g "$PYAPRS_GROUP" "$PYAPRS_APP_DIR"
+  install -d -o "$PYAPRS_USER" -g "$PYAPRS_GROUP" "$PYAPRS_APP_DIR/config"
+  install -d -o "$PYAPRS_USER" -g "$PYAPRS_GROUP" "$PYAPRS_APP_DIR/data"
+  install -d -o "$PYAPRS_USER" -g "$PYAPRS_GROUP" "$PYAPRS_APP_DIR/logs"
+  install -d -o "$PYAPRS_USER" -g "$PYAPRS_GROUP" -m 0750 /var/log/pyaprs
 }
 
 sync_tree() {
@@ -119,102 +119,102 @@ sync_tree() {
     --exclude '.pytest_cache/' \
     --exclude '__pycache__/' \
     --exclude '*.pyc' \
-    --exclude 'config/pyreporter.toml' \
+    --exclude 'config/pyaprs.toml' \
     --exclude 'data/' \
     --exclude 'logs/' \
-    "$root"/ "$PYREPORTER_APP_DIR"/
-  chown -R "$PYREPORTER_USER:$PYREPORTER_GROUP" "$PYREPORTER_APP_DIR"
+    "$root"/ "$PYAPRS_APP_DIR"/
+  chown -R "$PYAPRS_USER:$PYAPRS_GROUP" "$PYAPRS_APP_DIR"
 }
 
 backup_config_if_present() {
-  [ -f "$PYREPORTER_CONFIG_DEST" ] || return 0
+  [ -f "$PYAPRS_CONFIG_DEST" ] || return 0
   local stamp dest
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-  dest="$PYREPORTER_CONFIG_BACKUP_DIR/$stamp"
-  install -d -o "$PYREPORTER_USER" -g "$PYREPORTER_GROUP" -m 0750 "$dest"
-  install -o "$PYREPORTER_USER" -g "$PYREPORTER_GROUP" -m 0640 "$PYREPORTER_CONFIG_DEST" "$dest/pyreporter.toml"
+  dest="$PYAPRS_CONFIG_BACKUP_DIR/$stamp"
+  install -d -o "$PYAPRS_USER" -g "$PYAPRS_GROUP" -m 0750 "$dest"
+  install -o "$PYAPRS_USER" -g "$PYAPRS_GROUP" -m 0640 "$PYAPRS_CONFIG_DEST" "$dest/pyaprs.toml"
   log "config backup created at $dest"
 }
 
 install_config_if_missing() {
   local root
   root="$(repo_root)"
-  if [ ! -f "$PYREPORTER_CONFIG_DEST" ]; then
-    install -o "$PYREPORTER_USER" -g "$PYREPORTER_GROUP" -m 0640 "$root/$PYREPORTER_CONFIG_SRC" "$PYREPORTER_CONFIG_DEST"
+  if [ ! -f "$PYAPRS_CONFIG_DEST" ]; then
+    install -o "$PYAPRS_USER" -g "$PYAPRS_GROUP" -m 0640 "$root/$PYAPRS_CONFIG_SRC" "$PYAPRS_CONFIG_DEST"
   fi
 }
 
 ensure_admin_credentials() {
-  [ -f "$PYREPORTER_CONFIG_DEST" ] || return 0
-  if grep -Eq '^\[users\]' "$PYREPORTER_CONFIG_DEST"; then
+  [ -f "$PYAPRS_CONFIG_DEST" ] || return 0
+  if grep -Eq '^\[users\]' "$PYAPRS_CONFIG_DEST"; then
     return 0
   fi
-  grep -Eq '^[[:space:]]*admin_user[[:space:]]*=' "$PYREPORTER_CONFIG_DEST" || \
-    printf '\nadmin_user = "SYSOP"\n' >>"$PYREPORTER_CONFIG_DEST"
-  grep -Eq '^[[:space:]]*admin_password_hash[[:space:]]*=' "$PYREPORTER_CONFIG_DEST" || \
-    printf 'admin_password_hash = ""\n' >>"$PYREPORTER_CONFIG_DEST"
+  grep -Eq '^[[:space:]]*admin_user[[:space:]]*=' "$PYAPRS_CONFIG_DEST" || \
+    printf '\nadmin_user = "SYSOP"\n' >>"$PYAPRS_CONFIG_DEST"
+  grep -Eq '^[[:space:]]*admin_password_hash[[:space:]]*=' "$PYAPRS_CONFIG_DEST" || \
+    printf 'admin_password_hash = ""\n' >>"$PYAPRS_CONFIG_DEST"
 
-  if grep -Eq '^[[:space:]]*admin_password_hash[[:space:]]*=[[:space:]]*""[[:space:]]*$' "$PYREPORTER_CONFIG_DEST"; then
+  if grep -Eq '^[[:space:]]*admin_password_hash[[:space:]]*=[[:space:]]*""[[:space:]]*$' "$PYAPRS_CONFIG_DEST"; then
     local password password_hash
-    password="$(cd "$PYREPORTER_APP_DIR" && PYTHONPATH=src "$PYREPORTER_PYTHON_LINK" -m pyreporter.cli generate-admin-password)"
-    password_hash="$(cd "$PYREPORTER_APP_DIR" && PYTHONPATH=src "$PYREPORTER_PYTHON_LINK" -m pyreporter.cli hash-password "$password")"
-    sed -i 's|^[[:space:]]*admin_user[[:space:]]*=.*|admin_user = "SYSOP"|' "$PYREPORTER_CONFIG_DEST"
-    sed -i "s|^[[:space:]]*admin_password_hash[[:space:]]*=.*|admin_password_hash = \"$password_hash\"|" "$PYREPORTER_CONFIG_DEST"
-    cat >>"$PYREPORTER_CONFIG_DEST" <<EOF
+    password="$(cd "$PYAPRS_APP_DIR" && PYTHONPATH=src "$PYAPRS_PYTHON_LINK" -m pyaprs.cli generate-admin-password)"
+    password_hash="$(cd "$PYAPRS_APP_DIR" && PYTHONPATH=src "$PYAPRS_PYTHON_LINK" -m pyaprs.cli hash-password "$password")"
+    sed -i 's|^[[:space:]]*admin_user[[:space:]]*=.*|admin_user = "SYSOP"|' "$PYAPRS_CONFIG_DEST"
+    sed -i "s|^[[:space:]]*admin_password_hash[[:space:]]*=.*|admin_password_hash = \"$password_hash\"|" "$PYAPRS_CONFIG_DEST"
+    cat >>"$PYAPRS_CONFIG_DEST" <<EOF
 
 [users]
 "SYSOP" = "$password_hash"
 EOF
-    chown "$PYREPORTER_USER:$PYREPORTER_GROUP" "$PYREPORTER_CONFIG_DEST"
-    chmod 0640 "$PYREPORTER_CONFIG_DEST"
-    cat >"$PYREPORTER_ADMIN_BOOTSTRAP_NOTE" <<EOF
-pyReporter Initial System Operator Credentials
+    chown "$PYAPRS_USER:$PYAPRS_GROUP" "$PYAPRS_CONFIG_DEST"
+    chmod 0640 "$PYAPRS_CONFIG_DEST"
+    cat >"$PYAPRS_ADMIN_BOOTSTRAP_NOTE" <<EOF
+pyAPRS Initial System Operator Credentials
 
-URL       : https://pyreporter.ai3i.net/sysop
+URL       : https://pyaprs.ai3i.net/sysop
 User      : SYSOP
 Password  : $password
 
-Use these credentials to log into the pyReporter SysOp console.
+Use these credentials to log into the pyAPRS SysOp console.
 This is a bootstrap account. It is not rewritten when additional users exist.
 EOF
-    chmod 0600 "$PYREPORTER_ADMIN_BOOTSTRAP_NOTE"
-    log "generated SYSOP bootstrap credentials at $PYREPORTER_ADMIN_BOOTSTRAP_NOTE"
+    chmod 0600 "$PYAPRS_ADMIN_BOOTSTRAP_NOTE"
+    log "generated SYSOP bootstrap credentials at $PYAPRS_ADMIN_BOOTSTRAP_NOTE"
   fi
 }
 
 install_or_refresh_service() {
   local root
   root="$(repo_root)"
-  install -o root -g root -m 0644 "$root/deploy/systemd/pyreporter.service" "$PYREPORTER_SYSTEMD_DIR/$PYREPORTER_SERVICE_NAME"
+  install -o root -g root -m 0644 "$root/deploy/systemd/pyaprs.service" "$PYAPRS_SYSTEMD_DIR/$PYAPRS_SERVICE_NAME"
   systemctl daemon-reload
 }
 
 install_or_refresh_logrotate() {
   local root
   root="$(repo_root)"
-  install -d -m 0755 "$PYREPORTER_LOGROTATE_DIR"
-  install -o root -g root -m 0644 "$root/deploy/logrotate/pyreporter" "$PYREPORTER_LOGROTATE_DIR/pyreporter"
+  install -d -m 0755 "$PYAPRS_LOGROTATE_DIR"
+  install -o root -g root -m 0644 "$root/deploy/logrotate/pyaprs" "$PYAPRS_LOGROTATE_DIR/pyaprs"
 }
 
 enable_service() {
-  systemctl enable "$PYREPORTER_SERVICE_NAME" >/dev/null
+  systemctl enable "$PYAPRS_SERVICE_NAME" >/dev/null
 }
 
 service_is_active() {
-  systemctl is-active --quiet "$PYREPORTER_SERVICE_NAME"
+  systemctl is-active --quiet "$PYAPRS_SERVICE_NAME"
 }
 
 restart_service_hard() {
-  service_is_active && { systemctl kill -s SIGKILL "$PYREPORTER_SERVICE_NAME" || true; sleep 1; }
-  systemctl start "$PYREPORTER_SERVICE_NAME"
+  service_is_active && { systemctl kill -s SIGKILL "$PYAPRS_SERVICE_NAME" || true; sleep 1; }
+  systemctl start "$PYAPRS_SERVICE_NAME"
 }
 
 stop_service() {
-  systemctl stop "$PYREPORTER_SERVICE_NAME" >/dev/null 2>&1 || true
+  systemctl stop "$PYAPRS_SERVICE_NAME" >/dev/null 2>&1 || true
 }
 
 disable_service() {
-  systemctl disable "$PYREPORTER_SERVICE_NAME" >/dev/null 2>&1 || true
+  systemctl disable "$PYAPRS_SERVICE_NAME" >/dev/null 2>&1 || true
 }
 
 wait_for_systemd_active() {
@@ -246,5 +246,5 @@ install_or_repair_all() {
   install_or_refresh_logrotate
   enable_service
   restart_service_hard
-  wait_for_systemd_active "$PYREPORTER_SERVICE_NAME" 45 || die "service failed to start"
+  wait_for_systemd_active "$PYAPRS_SERVICE_NAME" 45 || die "service failed to start"
 }

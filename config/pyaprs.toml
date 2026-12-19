@@ -1,6 +1,6 @@
 [node]
 call = "N0CALL-10"
-name = "pyReporter APRS Node"
+name = "pyAPRS APRS Node"
 locator = ""
 latitude = 0.0
 longitude = 0.0
@@ -17,7 +17,7 @@ port = 8090
 # Legacy token auth is accepted only if admin_password_hash is empty.
 admin_token = ""
 admin_user = "SYSOP"
-# Generate with: pyreporter hash-password
+# Generate with: pyaprs hash-password
 admin_password_hash = ""
 
 [users]
@@ -47,7 +47,7 @@ enabled = false
 interval_seconds = 1800
 destination = "APRS"
 path = "WIDE1-1,WIDE2-1"
-text = ">pyReporter APRS node"
+text = ">pyAPRS APRS node"
 symbol_table = "/"
 symbol_code = ">"
 include_position = true

@@ -74,7 +74,7 @@ class KissTCPReceiver:
         if not self.stats.enabled or self._task is not None:
             return
         self.stats.running = True
-        self._task = asyncio.create_task(self._run(), name="pyreporter-kiss-tcp")
+        self._task = asyncio.create_task(self._run(), name="pyaprs-kiss-tcp")
 
     async def stop(self) -> None:
         self.stats.running = False
@@ -217,7 +217,7 @@ class BeaconService:
         if not self.stats.enabled or self._task is not None:
             return
         self.stats.running = True
-        self._task = asyncio.create_task(self._run(), name="pyreporter-beacon")
+        self._task = asyncio.create_task(self._run(), name="pyaprs-beacon")
 
     async def stop(self) -> None:
         self.stats.running = False
@@ -299,7 +299,7 @@ class APRSISReceiver:
         if not self.stats.enabled or self._task is not None:
             return
         self.stats.running = True
-        self._task = asyncio.create_task(self._run(), name="pyreporter-aprs-is")
+        self._task = asyncio.create_task(self._run(), name="pyaprs-aprs-is")
 
     async def stop(self) -> None:
         self.stats.running = False
@@ -347,7 +347,7 @@ class APRSISReceiver:
         self.stats.last_error = ""
         login = (
             f"user {self._login_call} pass {self._cfg.passcode or -1} "
-            f"vers pyReporter 1.0.0"
+            f"vers pyAPRS 1.0.0"
         )
         if self._cfg.filter:
             login += f" filter {self._cfg.filter}"
@@ -428,7 +428,7 @@ async def test_aprs_is_connection(
         )
         login = (
             f"user {login_call} pass {cfg.passcode or -1} "
-            "vers pyReporter 1.0.0"
+            "vers pyAPRS 1.0.0"
         )
         if cfg.filter:
             login += f" filter {cfg.filter}"
