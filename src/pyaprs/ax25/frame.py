@@ -24,10 +24,10 @@ PID_ARP    = 0xCD
 # Control byte constants (U frames, P/F bit set to 0 unless noted)
 # ---------------------------------------------------------------------------
 _CTRL_UI    = 0x03   # Unnumbered Information        (P/F=0)
-_CTRL_SABM  = 0x2F   # Set Asynchronous Balanced Mode (P=1)
-_CTRL_DISC  = 0x43   # Disconnect                     (P=1)
-_CTRL_UA    = 0x63   # Unnumbered Acknowledgment      (F=1)
-_CTRL_DM    = 0x0F   # Disconnected Mode              (F=1)
+_CTRL_SABM  = 0x2F   # Set Asynchronous Balanced Mode (P/F=0; P=1 is 0x3F)
+_CTRL_DISC  = 0x43   # Disconnect                     (P/F=0; P=1 is 0x53)
+_CTRL_UA    = 0x63   # Unnumbered Acknowledgment      (P/F=0; F=1 is 0x73)
+_CTRL_DM    = 0x0F   # Disconnected Mode              (P/F=0; F=1 is 0x1F)
 _CTRL_FRMR  = 0x87   # Frame Reject
 
 # S-frame type selector (bits 3-2 of control byte, after stripping NR and P/F)

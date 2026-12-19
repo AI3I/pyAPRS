@@ -56,6 +56,7 @@ def _cmd_decode_ax25_hex(packet_hex: str) -> int:
 
 
 async def _cmd_serve_web(config_path: str) -> None:
+    from .igate import IGate
     from .runtime import APRSISReceiver, BeaconService, KissTCPReceiver
     from .store import APRSHeardStore
     from .web.app import WebApp
@@ -73,7 +74,9 @@ async def _cmd_serve_web(config_path: str) -> None:
         node_call=cfg.node.call,
     )
     beacon = BeaconService(cfg.node, cfg.beacon, receiver.transmitter)
-    aprs_is = APRSISReceiver(cfg.aprs_is, heard, login_call=cfg.node.call)
+    igate = IGate(cfg.aprs_is, cfg.safety, cfg.node.call, receiver.transmitter)
+    receiver.igate = igate
+    aprs_is = APRSISReceiver(cfg.aprs_is, heard, login_call=cfg.node.call, igate=igate)
     receiver.start()
     aprs_is.start()
     if cfg.safety.rf_transmit_enabled:

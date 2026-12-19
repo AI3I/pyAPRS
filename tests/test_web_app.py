@@ -113,13 +113,13 @@ async def test_sysop_route_serves_console():
     assert b'class="panel stations-panel" data-tab-panel="testing"' in response.body
     assert b"Configuration and Tools" in response.body
     assert b'data-tab-panel="node rf aprs-is digi beacon weather runtime">Save Configuration' in response.body
-    assert b"Latitude and longitude use signed decimal degrees" in response.body
+    assert b"Use decimal degrees, with south and west as negative" in response.body
     assert b'<label for="cfg-weather-source">Input Source</label><select id="cfg-weather-source">' in response.body
     assert b'<option value="disabled">Disabled</option>' in response.body
     assert b'<option value="">Generic APRS WX</option>' in response.body
     assert b"Confirm Text" not in response.body
-    assert b'<label for="cfg-aprs-is-radius">Range Radius km</label>' in response.body
-    assert b"APRS-IS messages to RF policy" in response.body
+    assert b'<label for="cfg-aprs-is-radius">Download radius around the station (km)</label>' in response.body
+    assert b"Gate internet messages to nearby RF stations" in response.body
     assert b'id="aprs-is-filter-status"' in response.body
     assert b"Runtime Diagnostics" in response.body
     assert b'class="panel diagnostics-panel" data-tab-panel="runtime"' in response.body
@@ -642,9 +642,9 @@ async def test_admin_aprs_is_receive_only_wizard_persists_safe_config(tmp_path):
     updated = load_config(config_path)
     assert updated.aprs_is.enabled is True
     assert updated.aprs_is.filter == "r/40.00000/-75.00000/50"
-    assert updated.aprs_is.rf_to_is is False
+    assert updated.aprs_is.rf_to_is is True, "upload-only igate uploads"
     assert updated.aprs_is.is_to_rf_messages is False
-    assert updated.safety.rf_transmit_enabled is False
+    assert updated.safety.rf_transmit_enabled is False, "transmit setting left as it was (off)"
 
 
 async def test_restart_endpoint_disabled_by_default():
@@ -751,15 +751,15 @@ async def test_admin_beacon_send_requires_rf_safety_interlock():
         "/api/admin/beacon/send",
         method="POST",
         token=token,
-        body=json.dumps({"confirm": "TRANSMIT"}).encode(),
+        body=b"{}",
     ))
 
     assert response is not None
     assert response.status == 403
-    assert "safety" in json.loads(response.body)["error"]
+    assert "RF transmit is turned off" in json.loads(response.body)["error"]
 
 
-async def test_admin_beacon_send_requires_confirmation_when_safety_enabled():
+async def test_admin_beacon_send_needs_only_rf_transmit_enabled():
     class FakeBeacon:
         async def send_once(self):
             return {"ok": True, "info": ">sent"}
@@ -776,17 +776,19 @@ async def test_admin_beacon_send_requires_confirmation_when_safety_enabled():
     assert login is not None
     token = json.loads(login.body)["token"]
 
+    cfg.safety.rf_transmit_enabled = False
     denied = await app.handle_request(_request(
         "/api/admin/beacon/send",
         method="POST",
         token=token,
-        body=json.dumps({"confirm": "wrong"}).encode(),
+        body=b"{}",
     ))
+    cfg.safety.rf_transmit_enabled = True
     allowed = await app.handle_request(_request(
         "/api/admin/beacon/send",
         method="POST",
         token=token,
-        body=json.dumps({"confirm": "TRANSMIT"}).encode(),
+        body=b"{}",
     ))
 
     assert denied is not None

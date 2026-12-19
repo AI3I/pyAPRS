@@ -206,84 +206,87 @@
           <div class="config-sections">
           <fieldset class="config-section" data-tab-panel="node">
             <legend>Node Identity</legend>
-            <p class="section-note">Station identity used in the web UI and future RF/APRS-IS originated packets. Latitude and longitude use signed decimal degrees, such as 40.12345 and -75.12345.</p>
-            <div class="field"><label for="cfg-node-call">Callsign</label><input id="cfg-node-call" type="text"></div>
-            <div class="field"><label for="cfg-node-name">Node Name</label><input id="cfg-node-name" type="text"></div>
-            <div class="field"><label for="cfg-node-latitude">Latitude</label><input id="cfg-node-latitude" type="number" step="0.00001" min="-90" max="90" placeholder="40.12345"></div>
-            <div class="field"><label for="cfg-node-longitude">Longitude</label><input id="cfg-node-longitude" type="number" step="0.00001" min="-180" max="180" placeholder="-75.12345"></div>
-            <div class="field wide"><label for="cfg-node-locator">Grid Square</label><input id="cfg-node-locator" type="text"></div>
+            <p class="section-note">Who and where this station is. The location is needed for the APRS-IS radius filter and for position beacons. Use decimal degrees, with south and west as negative (e.g. 40.12345, -79.12345), or enter a grid square and click Use Grid Center.</p>
+            <div class="field"><label for="cfg-node-call">Station callsign (with SSID, e.g. N0CALL-10)</label><input id="cfg-node-call" type="text"></div>
+            <div class="field"><label for="cfg-node-name">Station name (shown in this console)</label><input id="cfg-node-name" type="text"></div>
+            <div class="field"><label for="cfg-node-latitude">Latitude (decimal degrees)</label><input id="cfg-node-latitude" type="number" step="0.00001" min="-90" max="90" placeholder="40.12345"></div>
+            <div class="field"><label for="cfg-node-longitude">Longitude (decimal degrees, west is negative)</label><input id="cfg-node-longitude" type="number" step="0.00001" min="-180" max="180" placeholder="-75.12345"></div>
+            <div class="field wide"><label for="cfg-node-locator">Maidenhead grid square (e.g. FN00aa)</label><input id="cfg-node-locator" type="text" placeholder="FN00aa"></div>
             <div class="button-row wide">
-              <button type="button" id="grid-from-latlon" class="secondary">Calculate Grid</button>
-              <button type="button" id="latlon-from-grid" class="secondary">Use Grid Center</button>
+              <button type="button" id="grid-from-latlon" class="secondary" title="Fill in the grid square from the latitude and longitude">Grid from Lat/Lon</button>
+              <button type="button" id="latlon-from-grid" class="secondary" title="Set latitude and longitude to the center of the grid square">Lat/Lon from Grid</button>
             </div>
             <p id="node-message" class="form-message wide"></p>
           </fieldset>
           <fieldset class="config-section safety-section" data-tab-panel="node">
-            <legend>RF Safety</legend>
-            <p class="section-note">Global transmit interlock. Leave disabled until a real RF system is ready and legally identified.</p>
-            <label class="check wide"><input id="cfg-safety-rf-transmit" type="checkbox"> RF transmit enabled</label>
-            <p class="form-message wide">Beacon send, periodic beaconing, and digipeating stay blocked unless this is enabled.</p>
+            <legend>Transmitting</legend>
+            <p class="section-note">Master switch for everything this station sends on the air.</p>
+            <label class="check wide"><input id="cfg-safety-rf-transmit" type="checkbox"> Allow this station to transmit</label>
+            <p class="form-message wide">When off, beacons (manual and scheduled), digipeating and message gating are blocked. Receiving and uploading to APRS-IS still work.</p>
           </fieldset>
           <fieldset class="config-section" data-tab-panel="rf">
-            <legend>RF KISS Input</legend>
-            <p class="section-note">Local KISS endpoint for Dire Wolf, TNCs, and micro-node RF receivers.</p>
-            <div class="field"><label for="cfg-kiss-transport">Transport</label><input id="cfg-kiss-transport" type="text"></div>
-            <div class="field"><label for="cfg-kiss-host">TCP Host</label><input id="cfg-kiss-host" type="text"></div>
-            <div class="field"><label for="cfg-kiss-port">TCP Port</label><input id="cfg-kiss-port" type="number" min="1" max="65535"></div>
-            <div class="field"><label for="cfg-kiss-default-port">KISS Port</label><input id="cfg-kiss-default-port" type="number" min="0" max="15"></div>
+            <legend>Radio (KISS TNC)</legend>
+            <p class="section-note">How pyAPRS reaches the radio. With Dire Wolf on this machine, use KISS over TCP to 127.0.0.1 port 8001.</p>
+            <div class="field"><label for="cfg-kiss-transport">Connection</label><select id="cfg-kiss-transport"><option value="disabled">Off (no radio)</option><option value="tcp">KISS over TCP (Dire Wolf)</option></select></div>
+            <div class="field"><label for="cfg-kiss-host">TNC address</label><input id="cfg-kiss-host" type="text"></div>
+            <div class="field"><label for="cfg-kiss-port">TNC TCP port</label><input id="cfg-kiss-port" type="number" min="1" max="65535"></div>
+            <div class="field"><label for="cfg-kiss-default-port">Radio channel on the TNC (usually 0)</label><input id="cfg-kiss-default-port" type="number" min="0" max="15"></div>
             <div class="button-row wide">
-              <button type="button" id="kiss-test" class="secondary">Test KISS TCP</button>
+              <button type="button" id="kiss-test" class="secondary">Test Radio Connection</button>
             </div>
             <p id="kiss-message" class="form-message wide"></p>
           </fieldset>
           <fieldset class="config-section" data-tab-panel="aprs-is">
-            <legend>APRS-IS Gateway</legend>
-            <p class="section-note">Internet server connection and igate policy. Keep IS-to-RF disabled unless the RF policy is intentional.</p>
-            <label class="check"><input id="cfg-aprs-is-enabled" type="checkbox"> Enabled</label>
-            <div class="field"><label for="cfg-aprs-is-server">Server</label><input id="cfg-aprs-is-server" type="text"></div>
-            <div class="field"><label for="cfg-aprs-is-port">Port</label><input id="cfg-aprs-is-port" type="number" min="1" max="65535"></div>
-            <div class="field"><label for="cfg-aprs-is-passcode">Passcode</label><input id="cfg-aprs-is-passcode" type="text"></div>
-            <div class="field"><label for="cfg-aprs-is-radius">Range Radius km</label><input id="cfg-aprs-is-radius" type="number" min="1" max="9999" value="100"></div>
-            <div class="field wide"><label for="cfg-aprs-is-filter">Filter</label><input id="cfg-aprs-is-filter" type="text"></div>
-            <label class="check"><input id="cfg-aprs-is-rf-to-is" type="checkbox"> RF to APRS-IS</label>
-            <label class="check"><input id="cfg-aprs-is-messages" type="checkbox"> APRS-IS messages to RF policy</label>
-            <label class="check"><input id="cfg-aprs-is-non-messages" type="checkbox"> APRS-IS non-messages to RF policy</label>
+            <legend>APRS-IS (Internet Gateway)</legend>
+            <p class="section-note">Connects this station to the APRS internet network. <b>Uploading</b> what the radio hears needs only the callsign and passcode. <b>Downloading</b> nearby traffic uses the filter, which needs the station location (Node tab). Message gating sends internet messages to nearby RF stations; other internet traffic is never sent on RF.</p>
+            <label class="check"><input id="cfg-aprs-is-enabled" type="checkbox"> Connect to APRS-IS</label>
+            <div class="field"><label for="cfg-aprs-is-server">Server (rotate.aprs2.net picks one near you)</label><input id="cfg-aprs-is-server" type="text"></div>
+            <div class="field"><label for="cfg-aprs-is-port">Port (14580 for filtered feeds)</label><input id="cfg-aprs-is-port" type="number" min="1" max="65535"></div>
+            <div class="field"><label for="cfg-aprs-is-passcode">Passcode (Generate Passcode fills this in)</label><input id="cfg-aprs-is-passcode" type="text"></div>
+            <div class="field"><label for="cfg-aprs-is-radius">Download radius around the station (km)</label><input id="cfg-aprs-is-radius" type="number" min="1" max="9999" value="100"></div>
+            <div class="field wide"><label for="cfg-aprs-is-filter">Download filter (empty = receive nothing from the internet)</label><input id="cfg-aprs-is-filter" type="text" placeholder="r/latitude/longitude/km"></div>
+            <label class="check"><input id="cfg-aprs-is-rf-to-is" type="checkbox"> Upload packets heard on the radio (igate)</label>
+            <label class="check"><input id="cfg-aprs-is-messages" type="checkbox"> Gate internet messages to nearby RF stations</label>
+            <div class="field"><label for="cfg-aprs-is-window">Station counts as nearby if heard on RF within (minutes)</label><input id="cfg-aprs-is-window" type="number" min="5" max="180"></div>
+            <div class="field"><label for="cfg-aprs-is-max-hops">...and within this many digipeater hops</label><input id="cfg-aprs-is-max-hops" type="number" min="0" max="3"></div>
+            <p class="form-message wide">A message is sent on RF only when its addressee was heard on RF recently and its sender was not; the sender's position follows once (at most every 30 min). Needs uploading on (so APRS-IS knows to route replies here) and transmitting allowed. At most 6 gated packets a minute.</p>
+            <label class="check"><input id="cfg-aprs-is-non-messages" type="checkbox" disabled> Send other internet traffic out on RF <em>(not implemented yet)</em></label>
             <div class="button-row wide">
               <button type="button" id="aprs-is-passcode">Generate Passcode</button>
-              <button type="button" id="aprs-is-filter" class="secondary">Generate Radius Filter</button>
+              <button type="button" id="aprs-is-filter" class="secondary" title="Builds the filter from the station location and the radius above">Generate Filter from Location</button>
               <button type="button" id="aprs-is-test" class="secondary">Test Connection</button>
-              <button type="button" id="aprs-is-receive-only" class="secondary">Enable Receive-Only</button>
+              <button type="button" id="aprs-is-receive-only" class="secondary" title="Connect and upload what the radio hears; never send internet traffic on RF">Set Up Upload-Only Igate</button>
             </div>
             <p id="aprs-is-message" class="form-message wide"></p>
           </fieldset>
           <fieldset class="config-section" data-tab-panel="digi">
             <legend>Digipeater</legend>
-            <p class="section-note">RF retransmit policy. Defaults stay off to avoid accidental channel load.</p>
-            <label class="check"><input id="cfg-digi-enabled" type="checkbox"> Enabled</label>
-            <div class="field"><label for="cfg-digi-alias">Alias</label><input id="cfg-digi-alias" type="text"></div>
-            <label class="check"><input id="cfg-digi-wide1" type="checkbox"> WIDE1-1 fill-in</label>
-            <label class="check"><input id="cfg-digi-widen" type="checkbox"> WIDEn-N</label>
-            <div class="field"><label for="cfg-digi-max-hops">Max Hops</label><input id="cfg-digi-max-hops" type="number" min="0" max="7"></div>
-            <div class="field"><label for="cfg-digi-anti-flood">Anti-flood Seconds</label><input id="cfg-digi-anti-flood" type="number" min="0"></div>
-            <div class="field"><label for="cfg-digi-allow">Callsign Allow</label><input id="cfg-digi-allow" type="text"></div>
-            <div class="field"><label for="cfg-digi-deny">Callsign Deny</label><input id="cfg-digi-deny" type="text"></div>
+            <p class="section-note">Relays other stations' packets on RF. A home station normally does WIDE1-1 fill-in only, if anything; full WIDEn-N digipeating is for well-sited hilltop stations.</p>
+            <label class="check"><input id="cfg-digi-enabled" type="checkbox"> Digipeat</label>
+            <div class="field"><label for="cfg-digi-alias">Extra alias to answer to (optional)</label><input id="cfg-digi-alias" type="text"></div>
+            <label class="check"><input id="cfg-digi-wide1" type="checkbox"> Fill-in digipeater (relay WIDE1-1)</label>
+            <label class="check"><input id="cfg-digi-widen" type="checkbox"> Wide-area digipeater (relay WIDEn-N)</label>
+            <div class="field"><label for="cfg-digi-max-hops">Largest hop count to relay</label><input id="cfg-digi-max-hops" type="number" min="0" max="7"></div>
+            <div class="field"><label for="cfg-digi-anti-flood">Ignore repeats of the same packet for (seconds)</label><input id="cfg-digi-anti-flood" type="number" min="0"></div>
+            <div class="field"><label for="cfg-digi-allow">Only relay these callsigns (comma-separated, blank = all)</label><input id="cfg-digi-allow" type="text"></div>
+            <div class="field"><label for="cfg-digi-deny">Never relay these callsigns (comma-separated)</label><input id="cfg-digi-deny" type="text"></div>
           </fieldset>
           <fieldset class="config-section" data-tab-panel="beacon">
             <legend>Beacon</legend>
-            <p class="section-note">Local RF identity and periodic status packet.</p>
-            <label class="check"><input id="cfg-beacon-enabled" type="checkbox"> Enabled</label>
-            <label class="check"><input id="cfg-beacon-position" type="checkbox"> Include Position</label>
-            <div class="field"><label for="cfg-beacon-interval">Interval Seconds</label><input id="cfg-beacon-interval" type="number" min="30"></div>
-            <div class="field"><label for="cfg-beacon-destination">Destination</label><input id="cfg-beacon-destination" type="text"></div>
-            <div class="field"><label for="cfg-beacon-path">Path</label><input id="cfg-beacon-path" type="text"></div>
-            <div class="field"><label for="cfg-beacon-symbol-table">Symbol Table</label><input id="cfg-beacon-symbol-table" type="text" maxlength="1"></div>
-            <div class="field"><label for="cfg-beacon-symbol-code">Symbol Code</label><input id="cfg-beacon-symbol-code" type="text" maxlength="1"></div>
-            <div class="field wide"><label for="cfg-beacon-text">Text</label><input id="cfg-beacon-text" type="text"></div>
+            <p class="section-note">Announces this station on RF, with its position if you include it (set the location on the Node tab). Needs transmitting allowed.</p>
+            <label class="check"><input id="cfg-beacon-enabled" type="checkbox"> Beacon on a schedule</label>
+            <label class="check"><input id="cfg-beacon-position" type="checkbox"> Include station position</label>
+            <div class="field"><label for="cfg-beacon-interval">Every (seconds; 1800 = 30 min is typical)</label><input id="cfg-beacon-interval" type="number" min="30"></div>
+            <div class="field"><label for="cfg-beacon-destination">Destination (usually APRS)</label><input id="cfg-beacon-destination" type="text"></div>
+            <div class="field"><label for="cfg-beacon-path">Digipeater path (e.g. WIDE1-1,WIDE2-1)</label><input id="cfg-beacon-path" type="text"></div>
+            <div class="field"><label for="cfg-beacon-symbol-table">Map symbol table (/ primary, \ alternate)</label><input id="cfg-beacon-symbol-table" type="text" maxlength="1"></div>
+            <div class="field"><label for="cfg-beacon-symbol-code">Map symbol (e.g. &amp; gateway, # digi, - house)</label><input id="cfg-beacon-symbol-code" type="text" maxlength="1"></div>
+            <div class="field wide"><label for="cfg-beacon-text">Comment text</label><input id="cfg-beacon-text" type="text"></div>
             <div class="button-row wide">
               <button type="button" id="beacon-preview" class="secondary">Preview Beacon</button>
               <button type="button" id="beacon-send" class="secondary">Send Beacon Now</button>
             </div>
-            <div class="field wide"><label for="beacon-confirm">Transmit Confirm</label><input id="beacon-confirm" type="text" autocomplete="off"></div>
+
             <p id="beacon-message" class="form-message wide"></p>
           </fieldset>
           <fieldset class="config-section" data-tab-panel="testing">

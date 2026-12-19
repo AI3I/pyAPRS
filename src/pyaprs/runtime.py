@@ -59,9 +59,11 @@ class KissTCPReceiver:
         digipeater: DigipeaterConfig | None = None,
         node_call: str = "",
         reconnect_delay: float = 5.0,
+        igate: Any = None,
     ) -> None:
         self._cfg = cfg
         self._store = store
+        self.igate = igate
         self._reconnect_delay = reconnect_delay
         self._task: asyncio.Task | None = None
         self.stats = ReceiverStats(enabled=cfg.transport == "tcp")
@@ -159,6 +161,11 @@ class KissTCPReceiver:
             return
         self._store.record(packet, received_at=self.stats.last_frame_at, port=port)
         self.stats.packets_received += 1
+        if self.igate is not None:
+            try:
+                self.igate.on_rf_frame(frame, packet)
+            except Exception:
+                LOG.exception("igate: RF packet handling failed")
         if self._digipeater is not None:
             decision = self._digipeater.evaluate(packet)
             if decision.allow:
@@ -287,9 +294,12 @@ class APRSISReceiver:
         *,
         login_call: str,
         reconnect_delay: float = 10.0,
+        igate: Any = None,
     ) -> None:
         self._cfg = cfg
         self._store = store
+        self.igate = igate
+        self.verified = False
         self._login_call = login_call
         self._reconnect_delay = reconnect_delay
         self._task: asyncio.Task | None = None
@@ -315,7 +325,11 @@ class APRSISReceiver:
             self.stats.connected = False
 
     def status(self) -> dict[str, Any]:
-        return self.stats.to_dict()
+        data = self.stats.to_dict()
+        data["verified"] = self.verified
+        if self.igate is not None:
+            data["igate"] = self.igate.status()
+        return data
 
     async def _run(self) -> None:
         while self.stats.running:
@@ -353,6 +367,7 @@ class APRSISReceiver:
             login += f" filter {self._cfg.filter}"
         writer.write((login + "\r\n").encode())
         await writer.drain()
+        self._writer = writer
         try:
             while self.stats.running:
                 line = await reader.readline()
@@ -360,13 +375,28 @@ class APRSISReceiver:
                     raise ConnectionError("connection closed")
                 self._handle_line(line.decode("latin-1", errors="replace").strip())
         finally:
+            self.verified = False
+            if self.igate is not None:
+                self.igate.attach_aprs_is(None)
             writer.close()
             try:
                 await writer.wait_closed()
             except OSError:
                 pass
 
+    def _send_line(self, line: str) -> None:
+        writer = getattr(self, "_writer", None)
+        if writer is not None and not writer.is_closing():
+            writer.write((line + "\r\n").encode("latin-1", errors="replace"))
+
     def _handle_line(self, line: str) -> None:
+        if line.startswith("# logresp"):
+            # "# logresp CALL verified, server ..." — only a verified login may upload.
+            self.verified = " verified" in line and "unverified" not in line
+            LOG.info("aprs-is: %s", line[2:])
+            if self.igate is not None:
+                self.igate.attach_aprs_is(self._send_line if self.verified else None)
+            return
         if not line or line.startswith("#"):
             return
         self.stats.frames_received += 1
@@ -381,6 +411,11 @@ class APRSISReceiver:
             return
         self._store.record(packet, received_at=self.stats.last_frame_at, channel="aprs-is")
         self.stats.packets_received += 1
+        if self.igate is not None:
+            try:
+                self.igate.on_is_packet(packet)
+            except Exception:
+                LOG.exception("igate: APRS-IS packet handling failed")
 
 
 def parse_aprs_is_line(line: str):

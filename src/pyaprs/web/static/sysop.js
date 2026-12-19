@@ -277,6 +277,8 @@ async function loadConfig() {
   setChecked("cfg-aprs-is-rf-to-is", cfg.aprs_is.rf_to_is);
   setChecked("cfg-aprs-is-messages", cfg.aprs_is.is_to_rf_messages);
   setChecked("cfg-aprs-is-non-messages", cfg.aprs_is.is_to_rf_non_messages);
+  setValue("cfg-aprs-is-window", cfg.aprs_is.is_to_rf_window_minutes);
+  setValue("cfg-aprs-is-max-hops", cfg.aprs_is.is_to_rf_max_hops);
   setChecked("cfg-digi-enabled", cfg.digipeater.enabled);
   setValue("cfg-digi-alias", cfg.digipeater.alias);
   setChecked("cfg-digi-wide1", cfg.digipeater.wide1_1);
@@ -335,6 +337,8 @@ async function saveConfig(event) {
       rf_to_is: getChecked("cfg-aprs-is-rf-to-is"),
       is_to_rf_messages: getChecked("cfg-aprs-is-messages"),
       is_to_rf_non_messages: getChecked("cfg-aprs-is-non-messages"),
+      is_to_rf_window_minutes: Number(getValue("cfg-aprs-is-window")),
+      is_to_rf_max_hops: Number(getValue("cfg-aprs-is-max-hops")),
     },
     digipeater: {
       enabled: getChecked("cfg-digi-enabled"),
@@ -524,7 +528,7 @@ async function sendBeacon() {
     const result = await api("/api/admin/beacon/send", {
       method: "POST",
       headers: {"content-type": "application/json"},
-      body: JSON.stringify({confirm: getValue("beacon-confirm")}),
+      body: "{}",
     });
     setText("beacon-message", result.info || "Beacon sent");
   } catch (error) {

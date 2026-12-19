@@ -421,10 +421,11 @@ class WebApp:
         self._cfg.aprs_is.filter = (
             f"r/{self._cfg.node.latitude:.5f}/{self._cfg.node.longitude:.5f}/{radius}"
         )
-        self._cfg.aprs_is.rf_to_is = False
+        # Upload-only igate: send what the radio hears up to APRS-IS, gate nothing back
+        # to RF. Uploading never transmits, so the transmit setting is left as it is.
+        self._cfg.aprs_is.rf_to_is = True
         self._cfg.aprs_is.is_to_rf_messages = False
         self._cfg.aprs_is.is_to_rf_non_messages = False
-        self._cfg.safety.rf_transmit_enabled = False
         save_config(self._config_path, self._cfg)
         return HTTPResponse.json({
             "ok": True,
@@ -622,15 +623,9 @@ class WebApp:
         return HTTPResponse.json({"ok": True, "config": config_to_dict(self._cfg)})
 
     def _transmit_safety_response(self, req: HTTPRequest) -> HTTPResponse | None:
+        # The "RF transmit enabled" setting is the one transmit switch; no typed confirmation.
         if not self._cfg.safety.rf_transmit_enabled:
-            return HTTPResponse.json({"error": "RF transmit is disabled by safety interlock"}, status=403)
-        try:
-            body = json.loads(req.body.decode() or "{}")
-        except json.JSONDecodeError:
-            return HTTPResponse.bad_request("invalid JSON")
-        confirm = str(body.get("confirm", ""))
-        if confirm != self._cfg.safety.transmit_confirm_text:
-            return HTTPResponse.json({"error": "transmit confirmation is required"}, status=403)
+            return HTTPResponse.json({"error": "RF transmit is turned off (Config: RF transmit enabled)"}, status=403)
         return None
 
     def _inject_packet(self, req: HTTPRequest) -> HTTPResponse:

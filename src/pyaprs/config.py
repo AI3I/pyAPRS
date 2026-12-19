@@ -51,7 +51,11 @@ class APRSISConfig:
     filter: str = ""
     rf_to_is: bool = False
     is_to_rf_messages: bool = False
-    is_to_rf_non_messages: bool = False
+    is_to_rf_non_messages: bool = False      # not implemented
+    # IS -> RF message gating: addressee must have been heard on RF this recently,
+    # within this many digipeater hops.
+    is_to_rf_window_minutes: int = 30
+    is_to_rf_max_hops: int = 2
 
 
 @dataclass(slots=True)
