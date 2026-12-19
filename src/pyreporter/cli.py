@@ -4,10 +4,12 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+from pathlib import Path
 import sys
 
 from . import __version__
 from .aprs import parse_ax25_ui
+from .auth import generate_admin_password, hash_password
 from .ax25.frame import AX25Frame
 from .config import generate_admin_token, load_config
 
@@ -23,6 +25,9 @@ def _build_parser() -> argparse.ArgumentParser:
     decode.add_argument("packet_hex", help="AX.25 frame bytes as hexadecimal text")
     sub.add_parser("serve-web", help="Run the pyReporter web administration service")
     sub.add_parser("generate-admin-token", help="Generate a token for [web].admin_token")
+    sub.add_parser("generate-admin-password", help="Generate an initial SYSOP password")
+    hash_pw = sub.add_parser("hash-password", help="Hash an admin password for [web].admin_password_hash")
+    hash_pw.add_argument("password", nargs="?", help="Password to hash; prompts if omitted")
     return parser
 
 
@@ -51,11 +56,36 @@ def _cmd_decode_ax25_hex(packet_hex: str) -> int:
 
 
 async def _cmd_serve_web(config_path: str) -> None:
+    from .runtime import APRSISReceiver, BeaconService, KissTCPReceiver
+    from .store import APRSHeardStore
     from .web.app import WebApp
     from .web_server import HTTPServer
 
     cfg = load_config(config_path)
-    app = WebApp(cfg)
+    _apply_default_aprs_is_filter(cfg)
+    config_file = Path(config_path)
+    data_dir = config_file.parent.parent / "data" if config_file.parent.name == "config" else Path("data")
+    heard = APRSHeardStore(db_path=data_dir / "activity.sqlite3")
+    receiver = KissTCPReceiver(
+        cfg.kiss,
+        heard,
+        digipeater=cfg.digipeater if cfg.safety.rf_transmit_enabled else None,
+        node_call=cfg.node.call,
+    )
+    beacon = BeaconService(cfg.node, cfg.beacon, receiver.transmitter)
+    aprs_is = APRSISReceiver(cfg.aprs_is, heard, login_call=cfg.node.call)
+    receiver.start()
+    aprs_is.start()
+    if cfg.safety.rf_transmit_enabled:
+        beacon.start()
+    app = WebApp(
+        cfg,
+        heard=heard,
+        receiver=receiver,
+        aprs_is=aprs_is,
+        beacon=beacon,
+        config_path=config_path,
+    )
     server = HTTPServer(
         cfg.web.host,
         cfg.web.port,
@@ -67,7 +97,21 @@ async def _cmd_serve_web(config_path: str) -> None:
     try:
         await asyncio.Event().wait()
     finally:
+        await receiver.stop()
+        await aprs_is.stop()
+        await beacon.stop()
         await server.stop()
+
+
+def _apply_default_aprs_is_filter(cfg) -> None:
+    if (
+        cfg.aprs_is.enabled
+        and cfg.aprs_is.port == 14580
+        and not cfg.aprs_is.filter
+        and cfg.node.latitude
+        and cfg.node.longitude
+    ):
+        cfg.aprs_is.filter = f"r/{cfg.node.latitude:.5f}/{cfg.node.longitude:.5f}/100"
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -81,6 +125,16 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.command == "generate-admin-token":
         print(generate_admin_token())
+        return
+    if args.command == "generate-admin-password":
+        print(generate_admin_password())
+        return
+    if args.command == "hash-password":
+        password = args.password
+        if password is None:
+            import getpass
+            password = getpass.getpass("Password: ")
+        print(hash_password(password))
         return
     parser.print_help()
 

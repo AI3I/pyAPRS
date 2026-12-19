@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pyReporter SysOp</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="shell">
+  <section class="mast">
+    <div>
+      <h1>pyReporter</h1>
+      <p id="health">Checking service...</p>
+    </div>
+    <div class="mast-actions">
+      <div class="pillbar">
+        <span class="pill">System Operator Console</span>
+        <span class="pill">APRS Node</span>
+      </div>
+      <a class="button secondary" href="/">Activity</a>
+      <button id="logout" class="secondary">Logout</button>
+    </div>
+  </section>
+
+  <section id="login" class="panel">
+    <header><h2>Admin Access</h2></header>
+    <div class="body">
+    <form id="login-form">
+      <label for="callsign">Callsign</label>
+      <input id="callsign" name="callsign" type="text" autocomplete="username">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password">
+      <button type="submit">Login</button>
+    </form>
+    <p id="login-error" class="error"></p>
+    </div>
+  </section>
+
+  <section id="dashboard" class="workspace hidden">
+    <aside class="sidebar">
+      <article class="sidebar-panel">
+        <header>
+          <div class="sidebar-heading">
+            <h2>Console</h2>
+            <span class="node-badge" id="sidebar-node-call">-</span>
+          </div>
+        </header>
+        <div class="body">
+          <nav class="sidebar-nav" aria-label="SysOp sections">
+            <a href="#node" data-tab-target="node">Node <span>Identity</span></a>
+            <a href="#rf" data-tab-target="rf">RF/KISS <span>Interface</span></a>
+            <a href="#aprs-is" data-tab-target="aprs-is">APRS-IS <span>Gateway</span></a>
+            <a href="#digi" data-tab-target="digi">Digi/iGate <span>Policy</span></a>
+            <a href="#beacon" data-tab-target="beacon">Beacon <span>Transmit</span></a>
+            <a href="#testing" data-tab-target="testing">Testing <span>Off-Air</span></a>
+            <a href="#weather" data-tab-target="weather">Weather <span>WX</span></a>
+            <a href="#runtime" data-tab-target="runtime">Runtime <span>Ops</span></a>
+          </nav>
+        </div>
+      </article>
+      <article class="sidebar-panel">
+        <header><h2>Runtime</h2></header>
+        <div class="body sidebar-metrics">
+          <div class="sidebar-metric"><label>Packets</label><strong id="side-packets">0</strong></div>
+          <div class="sidebar-metric"><label>Stations</label><strong id="side-stations">0</strong></div>
+          <div class="sidebar-metric wide"><label>APRS-IS</label><strong id="side-aprs-is">-</strong></div>
+        </div>
+      </article>
+    </aside>
+    <div class="content stack">
+    <article class="panel" data-tab-panel="node">
+      <header><h2>Node</h2></header>
+      <div class="body">
+      <dl>
+        <dt>Call</dt><dd id="node-call">-</dd>
+        <dt>Name</dt><dd id="node-name">-</dd>
+        <dt>Locator</dt><dd id="node-locator">-</dd>
+      </dl>
+      </div>
+    </article>
+    <article class="panel" data-tab-panel="rf">
+      <header><h2>RF Input</h2></header>
+      <div class="body">
+      <dl>
+        <dt>Transport</dt><dd id="kiss-transport">-</dd>
+        <dt>KISS TCP</dt><dd id="kiss-tcp">-</dd>
+        <dt>Port</dt><dd id="kiss-port">-</dd>
+      </dl>
+      </div>
+    </article>
+    <article class="panel" data-tab-panel="aprs-is runtime">
+      <header><h2>APRS</h2></header>
+      <div class="body">
+      <dl>
+        <dt>Runtime</dt><dd id="aprs-runtime">-</dd>
+        <dt>Receive</dt><dd id="aprs-receive">-</dd>
+        <dt>APRS-IS</dt><dd id="aprs-is">-</dd>
+        <dt>IS Filter</dt><dd id="aprs-is-filter-status">-</dd>
+        <dt>Frames</dt><dd id="aprs-frames">-</dd>
+        <dt>Packets</dt><dd id="aprs-packets">-</dd>
+        <dt>Stations</dt><dd id="aprs-stations">-</dd>
+        <dt>Last Error</dt><dd id="aprs-error">-</dd>
+      </dl>
+      </div>
+    </article>
+    <article class="panel diagnostics-panel" data-tab-panel="runtime">
+      <header><h2>Runtime Diagnostics</h2></header>
+      <div class="body diagnostics-grid">
+        <section class="diagnostic-card">
+          <div class="diagnostic-head">
+            <h3>KISS RF</h3>
+            <span id="diag-kiss-state" class="status-pill">-</span>
+          </div>
+          <dl>
+            <dt>Enabled</dt><dd id="diag-kiss-enabled">-</dd>
+            <dt>Running</dt><dd id="diag-kiss-running">-</dd>
+            <dt>Connected</dt><dd id="diag-kiss-connected">-</dd>
+            <dt>Last Connect</dt><dd id="diag-kiss-last-connected">-</dd>
+            <dt>Last Frame</dt><dd id="diag-kiss-last-frame">-</dd>
+            <dt>Frames</dt><dd id="diag-kiss-frames">-</dd>
+            <dt>Packets</dt><dd id="diag-kiss-packets">-</dd>
+            <dt>Decode Errors</dt><dd id="diag-kiss-errors">-</dd>
+            <dt>Reconnects</dt><dd id="diag-kiss-reconnects">-</dd>
+            <dt>Last Error</dt><dd id="diag-kiss-last-error">-</dd>
+          </dl>
+        </section>
+        <section class="diagnostic-card">
+          <div class="diagnostic-head">
+            <h3>APRS-IS</h3>
+            <span id="diag-aprs-is-state" class="status-pill">-</span>
+          </div>
+          <dl>
+            <dt>Enabled</dt><dd id="diag-aprs-is-enabled">-</dd>
+            <dt>Running</dt><dd id="diag-aprs-is-running">-</dd>
+            <dt>Connected</dt><dd id="diag-aprs-is-connected">-</dd>
+            <dt>Last Connect</dt><dd id="diag-aprs-is-last-connected">-</dd>
+            <dt>Last Frame</dt><dd id="diag-aprs-is-last-frame">-</dd>
+            <dt>Frames</dt><dd id="diag-aprs-is-frames">-</dd>
+            <dt>Packets</dt><dd id="diag-aprs-is-packets">-</dd>
+            <dt>Decode Errors</dt><dd id="diag-aprs-is-errors">-</dd>
+            <dt>Reconnects</dt><dd id="diag-aprs-is-reconnects">-</dd>
+            <dt>Last Error</dt><dd id="diag-aprs-is-last-error">-</dd>
+          </dl>
+        </section>
+        <section class="diagnostic-card">
+          <div class="diagnostic-head">
+            <h3>Local Activity</h3>
+            <span id="diag-activity-state" class="status-pill">-</span>
+          </div>
+          <dl>
+            <dt>Stations</dt><dd id="diag-activity-stations">-</dd>
+            <dt>Packets</dt><dd id="diag-activity-packets">-</dd>
+            <dt>RF TX</dt><dd id="diag-rf-tx">-</dd>
+            <dt>Beacon</dt><dd id="diag-beacon-state">-</dd>
+            <dt>Beacon Frames</dt><dd id="diag-beacon-frames">-</dd>
+            <dt>Beacon Errors</dt><dd id="diag-beacon-errors">-</dd>
+            <dt>Beacon Last Error</dt><dd id="diag-beacon-last-error">-</dd>
+          </dl>
+        </section>
+        <section class="diagnostic-card">
+          <div class="diagnostic-head">
+            <h3>Other Services</h3>
+            <span id="diag-services-state" class="status-pill">-</span>
+          </div>
+          <dl>
+            <dt>Weather</dt><dd id="diag-weather-state">-</dd>
+            <dt>Weather Source</dt><dd id="diag-weather-source">-</dd>
+            <dt>Weather Type</dt><dd id="diag-weather-type">-</dd>
+            <dt>WU Upload</dt><dd id="diag-wu-state">-</dd>
+            <dt>Digipeater</dt><dd id="diag-digi-state">-</dd>
+            <dt>Digi Policy</dt><dd id="diag-digi-policy">-</dd>
+            <dt>Telemetry</dt><dd id="diag-telemetry-state">-</dd>
+            <dt>Remote KISS Out</dt><dd id="diag-remote-kiss-state">-</dd>
+            <dt>Telnet Monitor</dt><dd id="diag-remote-telnet-state">-</dd>
+          </dl>
+        </section>
+      </div>
+    </article>
+    <article class="panel stations-panel" data-tab-panel="testing">
+      <header><h2>Heard Stations</h2></header>
+      <div class="body">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Call</th>
+              <th>Last Heard</th>
+              <th>Packets</th>
+              <th>Type</th>
+              <th>Text</th>
+              <th>Path</th>
+            </tr>
+          </thead>
+          <tbody id="stations-body">
+            <tr><td colspan="6">No stations heard.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      </div>
+    </article>
+    <article class="panel config-panel" data-tab-panel="node rf aprs-is digi beacon testing weather runtime">
+      <header><h2>Configuration and Tools</h2></header>
+      <div class="body">
+        <form id="config-form" class="config-form">
+          <div class="config-sections">
+          <fieldset class="config-section" data-tab-panel="node">
+            <legend>Node Identity</legend>
+            <p class="section-note">Station identity used in the web UI and future RF/APRS-IS originated packets. Latitude and longitude use signed decimal degrees, such as 40.12345 and -75.12345.</p>
+            <div class="field"><label for="cfg-node-call">Callsign</label><input id="cfg-node-call" type="text"></div>
+            <div class="field"><label for="cfg-node-name">Node Name</label><input id="cfg-node-name" type="text"></div>
+            <div class="field"><label for="cfg-node-latitude">Latitude</label><input id="cfg-node-latitude" type="number" step="0.00001" min="-90" max="90" placeholder="40.12345"></div>
+            <div class="field"><label for="cfg-node-longitude">Longitude</label><input id="cfg-node-longitude" type="number" step="0.00001" min="-180" max="180" placeholder="-75.12345"></div>
+            <div class="field wide"><label for="cfg-node-locator">Grid Square</label><input id="cfg-node-locator" type="text"></div>
+            <div class="button-row wide">
+              <button type="button" id="grid-from-latlon" class="secondary">Calculate Grid</button>
+              <button type="button" id="latlon-from-grid" class="secondary">Use Grid Center</button>
+            </div>
+            <p id="node-message" class="form-message wide"></p>
+          </fieldset>
+          <fieldset class="config-section safety-section" data-tab-panel="node">
+            <legend>RF Safety</legend>
+            <p class="section-note">Global transmit interlock. Leave disabled until a real RF system is ready and legally identified.</p>
+            <label class="check wide"><input id="cfg-safety-rf-transmit" type="checkbox"> RF transmit enabled</label>
+            <p class="form-message wide">Beacon send, periodic beaconing, and digipeating stay blocked unless this is enabled.</p>
+          </fieldset>
+          <fieldset class="config-section" data-tab-panel="rf">
+            <legend>RF KISS Input</legend>
+            <p class="section-note">Local KISS endpoint for Dire Wolf, TNCs, and micro-node RF receivers.</p>
+            <div class="field"><label for="cfg-kiss-transport">Transport</label><input id="cfg-kiss-transport" type="text"></div>
+            <div class="field"><label for="cfg-kiss-host">TCP Host</label><input id="cfg-kiss-host" type="text"></div>
+            <div class="field"><label for="cfg-kiss-port">TCP Port</label><input id="cfg-kiss-port" type="number" min="1" max="65535"></div>
+            <div class="field"><label for="cfg-kiss-default-port">KISS Port</label><input id="cfg-kiss-default-port" type="number" min="0" max="15"></div>
+            <div class="button-row wide">
+              <button type="button" id="kiss-test" class="secondary">Test KISS TCP</button>
+            </div>
+            <p id="kiss-message" class="form-message wide"></p>
+          </fieldset>
+          <fieldset class="config-section" data-tab-panel="aprs-is">
+            <legend>APRS-IS Gateway</legend>
+            <p class="section-note">Internet server connection and igate policy. Keep IS-to-RF disabled unless the RF policy is intentional.</p>
+            <label class="check"><input id="cfg-aprs-is-enabled" type="checkbox"> Enabled</label>
+            <div class="field"><label for="cfg-aprs-is-server">Server</label><input id="cfg-aprs-is-server" type="text"></div>
+            <div class="field"><label for="cfg-aprs-is-port">Port</label><input id="cfg-aprs-is-port" type="number" min="1" max="65535"></div>
+            <div class="field"><label for="cfg-aprs-is-passcode">Passcode</label><input id="cfg-aprs-is-passcode" type="text"></div>
+            <div class="field"><label for="cfg-aprs-is-radius">Range Radius km</label><input id="cfg-aprs-is-radius" type="number" min="1" max="9999" value="100"></div>
+            <div class="field wide"><label for="cfg-aprs-is-filter">Filter</label><input id="cfg-aprs-is-filter" type="text"></div>
+            <label class="check"><input id="cfg-aprs-is-rf-to-is" type="checkbox"> RF to APRS-IS</label>
+            <label class="check"><input id="cfg-aprs-is-messages" type="checkbox"> APRS-IS messages to RF policy</label>
+            <label class="check"><input id="cfg-aprs-is-non-messages" type="checkbox"> APRS-IS non-messages to RF policy</label>
+            <div class="button-row wide">
+              <button type="button" id="aprs-is-passcode">Generate Passcode</button>
+              <button type="button" id="aprs-is-filter" class="secondary">Generate Radius Filter</button>
+              <button type="button" id="aprs-is-test" class="secondary">Test Connection</button>
+              <button type="button" id="aprs-is-receive-only" class="secondary">Enable Receive-Only</button>
+            </div>
+            <p id="aprs-is-message" class="form-message wide"></p>
+          </fieldset>
+          <fieldset class="config-section" data-tab-panel="digi">
+            <legend>Digipeater</legend>
+            <p class="section-note">RF retransmit policy. Defaults stay off to avoid accidental channel load.</p>
+            <label class="check"><input id="cfg-digi-enabled" type="checkbox"> Enabled</label>
+            <div class="field"><label for="cfg-digi-alias">Alias</label><input id="cfg-digi-alias" type="text"></div>
+            <label class="check"><input id="cfg-digi-wide1" type="checkbox"> WIDE1-1 fill-in</label>
+            <label class="check"><input id="cfg-digi-widen" type="checkbox"> WIDEn-N</label>
+            <div class="field"><label for="cfg-digi-max-hops">Max Hops</label><input id="cfg-digi-max-hops" type="number" min="0" max="7"></div>
+            <div class="field"><label for="cfg-digi-anti-flood">Anti-flood Seconds</label><input id="cfg-digi-anti-flood" type="number" min="0"></div>
+            <div class="field"><label for="cfg-digi-allow">Callsign Allow</label><input id="cfg-digi-allow" type="text"></div>
+            <div class="field"><label for="cfg-digi-deny">Callsign Deny</label><input id="cfg-digi-deny" type="text"></div>
+          </fieldset>
+          <fieldset class="config-section" data-tab-panel="beacon">
+            <legend>Beacon</legend>
+            <p class="section-note">Local RF identity and periodic status packet.</p>
+            <label class="check"><input id="cfg-beacon-enabled" type="checkbox"> Enabled</label>
+            <label class="check"><input id="cfg-beacon-position" type="checkbox"> Include Position</label>
+            <div class="field"><label for="cfg-beacon-interval">Interval Seconds</label><input id="cfg-beacon-interval" type="number" min="30"></div>
+            <div class="field"><label for="cfg-beacon-destination">Destination</label><input id="cfg-beacon-destination" type="text"></div>
+            <div class="field"><label for="cfg-beacon-path">Path</label><input id="cfg-beacon-path" type="text"></div>
+            <div class="field"><label for="cfg-beacon-symbol-table">Symbol Table</label><input id="cfg-beacon-symbol-table" type="text" maxlength="1"></div>
+            <div class="field"><label for="cfg-beacon-symbol-code">Symbol Code</label><input id="cfg-beacon-symbol-code" type="text" maxlength="1"></div>
+            <div class="field wide"><label for="cfg-beacon-text">Text</label><input id="cfg-beacon-text" type="text"></div>
+            <div class="button-row wide">
+              <button type="button" id="beacon-preview" class="secondary">Preview Beacon</button>
+              <button type="button" id="beacon-send" class="secondary">Send Beacon Now</button>
+            </div>
+            <div class="field wide"><label for="beacon-confirm">Transmit Confirm</label><input id="beacon-confirm" type="text" autocomplete="off"></div>
+            <p id="beacon-message" class="form-message wide"></p>
+          </fieldset>
+          <fieldset class="config-section" data-tab-panel="testing">
+            <legend>Packet Injection</legend>
+            <p class="section-note">Inject APRS test packets into the local activity store without KISS, APRS-IS, or RF transmit.</p>
+            <div class="field"><label for="inject-sample">Sample</label><select id="inject-sample"><option value="position">Position</option><option value="weather">Weather</option><option value="object">Object</option><option value="item">Item</option><option value="message">Message</option><option value="mic-e">Mic-E</option></select></div>
+            <div class="field wide"><label for="inject-line">Raw APRS-IS Line</label><input id="inject-line" type="text" placeholder="CALL>APRS,WIDE1-1:>test"></div>
+            <div class="button-row wide">
+              <button type="button" id="inject-sample-button" class="secondary">Inject Sample</button>
+              <button type="button" id="inject-line-button" class="secondary">Inject Raw Line</button>
+            </div>
+            <p id="inject-message" class="form-message wide"></p>
+          </fieldset>
+          <fieldset class="config-section" data-tab-panel="testing">
+            <legend>Packet Inspector</legend>
+            <p class="section-note">Decode an APRS-IS line, a canned sample, or raw AX.25 hex without recording it.</p>
+            <div class="field"><label for="inspect-sample">Sample</label><select id="inspect-sample"><option value="position">Position</option><option value="weather">Weather</option><option value="object">Object</option><option value="item">Item</option><option value="message">Message</option><option value="mic-e">Mic-E</option></select></div>
+            <div class="field wide"><label for="inspect-line">APRS-IS Line</label><input id="inspect-line" type="text" placeholder="CALL>APRS,WIDE1-1:!4000.00N/07500.00W>test"></div>
+            <div class="field wide"><label for="inspect-ax25">AX.25 Hex</label><input id="inspect-ax25" type="text" placeholder="raw AX.25 frame bytes as hex"></div>
+            <div class="button-row wide">
+              <button type="button" id="inspect-sample-button" class="secondary">Inspect Sample</button>
+              <button type="button" id="inspect-line-button" class="secondary">Inspect Line</button>
+              <button type="button" id="inspect-ax25-button" class="secondary">Inspect AX.25</button>
+            </div>
+            <pre id="inspect-output" class="output wide">No packet inspected.</pre>
+          </fieldset>
+          <fieldset class="config-section" data-tab-panel="testing">
+            <legend>Policy Simulator</legend>
+            <p class="section-note">Evaluate digipeater and iGate decisions without transmitting or recording the packet.</p>
+            <div class="field"><label for="policy-sample">Sample</label><select id="policy-sample"><option value="position">Position</option><option value="weather">Weather</option><option value="object">Object</option><option value="item">Item</option><option value="message">Message</option><option value="mic-e">Mic-E</option></select></div>
+            <div class="field wide"><label for="policy-line">APRS-IS Line</label><input id="policy-line" type="text" placeholder="CALL>APRS,WIDE1-1:>policy test"></div>
+            <div class="button-row wide">
+              <button type="button" id="policy-sample-button" class="secondary">Simulate Sample</button>
+              <button type="button" id="policy-line-button" class="secondary">Simulate Line</button>
+            </div>
+            <pre id="policy-output" class="output wide">No policy simulation run.</pre>
+          </fieldset>
+          <fieldset class="config-section" data-tab-panel="weather">
+            <legend>Weather</legend>
+            <p class="section-note">Weather station reporting and optional internet upload metadata. Only disabled storage is active today; the other source values reserve the planned ingest modes.</p>
+            <label class="check"><input id="cfg-weather-enabled" type="checkbox"> Enabled</label>
+            <div class="field"><label for="cfg-weather-source">Input Source</label><select id="cfg-weather-source"><option value="disabled">Disabled</option><option value="manual">Manual APRS Weather</option><option value="serial">Serial Weather Station</option><option value="tcp">TCP Weather Station</option><option value="udp">UDP Weather Station</option><option value="file">File Watch</option></select></div>
+            <div class="field"><label for="cfg-weather-type">Station Type</label><select id="cfg-weather-type"><option value="">Generic APRS WX</option><option value="peet-bros">Peet Bros</option><option value="davis-vantage">Davis Vantage</option><option value="ambient-weather">Ambient Weather</option><option value="wx3in1">WX3in1-style</option></select></div>
+            <div class="field"><label for="cfg-weather-interval">Interval Seconds</label><input id="cfg-weather-interval" type="number" min="30"></div>
+            <label class="check"><input id="cfg-wu-enabled" type="checkbox"> Weather Underground</label>
+            <div class="field"><label for="cfg-wu-station">WU Station</label><input id="cfg-wu-station" type="text"></div>
+          </fieldset>
+          <fieldset class="config-section" data-tab-panel="runtime">
+            <legend>Telemetry and Remote Access</legend>
+            <p class="section-note">Operational counters and optional monitor outputs for local tools.</p>
+            <label class="check"><input id="cfg-telemetry-enabled" type="checkbox"> Telemetry Enabled</label>
+            <div class="field"><label for="cfg-telemetry-interval">Telemetry Interval</label><input id="cfg-telemetry-interval" type="number" min="30"></div>
+            <label class="check"><input id="cfg-remote-kiss" type="checkbox"> KISS TCP Output</label>
+            <div class="field"><label for="cfg-remote-kiss-port">KISS TCP Output Port</label><input id="cfg-remote-kiss-port" type="number" min="1" max="65535"></div>
+            <label class="check"><input id="cfg-remote-telnet" type="checkbox"> Telnet Monitor</label>
+            <div class="field"><label for="cfg-remote-telnet-port">Telnet Monitor Port</label><input id="cfg-remote-telnet-port" type="number" min="1" max="65535"></div>
+          </fieldset>
+          </div>
+          <button type="submit" data-tab-panel="node rf aprs-is digi beacon weather runtime">Save Configuration</button>
+        </form>
+        <p id="config-message" class="form-message" data-tab-panel="node rf aprs-is digi beacon weather runtime"></p>
+      </div>
+    </article>
+    <article class="panel settings-panel" data-tab-panel="runtime">
+      <header><h2>SysOp Settings</h2></header>
+      <div class="body">
+        <section class="settings-block">
+          <h3>Credentials</h3>
+          <div class="table-wrap compact-table">
+            <table>
+              <thead><tr><th>User</th><th>Action</th></tr></thead>
+              <tbody id="users-body">
+                <tr><td colspan="2">Loading users.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <form id="user-form" class="settings-form">
+            <label for="new-user">User</label>
+            <input id="new-user" name="new-user" type="text" autocomplete="username">
+            <label for="new-user-password">Password</label>
+            <input id="new-user-password" name="new-user-password" type="password" autocomplete="new-password">
+            <button type="submit">Add User</button>
+          </form>
+          <p id="user-message" class="form-message"></p>
+        </section>
+        <section class="settings-block">
+          <h3>Change Current Password</h3>
+        <form id="password-form" class="settings-form">
+          <label for="current-password">Current Password</label>
+          <input id="current-password" name="current-password" type="password" autocomplete="current-password">
+          <label for="new-password">New Password</label>
+          <input id="new-password" name="new-password" type="password" autocomplete="new-password">
+          <label for="confirm-password">Confirm Password</label>
+          <input id="confirm-password" name="confirm-password" type="password" autocomplete="new-password">
+          <button type="submit">Change Password</button>
+        </form>
+        <p id="password-message" class="form-message"></p>
+        </section>
+        <section class="settings-block">
+          <h3>Runtime</h3>
+          <p class="section-note">Restart the service after receiver settings change so APRS-IS and KISS loops reopen with the saved configuration.</p>
+          <button type="button" id="micro-node-profile" class="secondary">Apply Micro-node Profile</button>
+          <button type="button" id="restart-service" class="secondary">Restart Service</button>
+          <p id="restart-message" class="form-message"></p>
+        </section>
+      </div>
+    </article>
+    </div>
+  </section>
+</main>
+<script src="/sysop.js"></script>
+</body>
+</html>

@@ -2,6 +2,8 @@
 call = "N0CALL-10"
 name = "pyReporter APRS Node"
 locator = ""
+latitude = 0.0
+longitude = 0.0
 
 [kiss]
 transport = "disabled"
@@ -12,5 +14,68 @@ default_port = 0
 [web]
 host = "127.0.0.1"
 port = 8090
-# Generate with: pyreporter generate-admin-token
+# Legacy token auth is accepted only if admin_password_hash is empty.
 admin_token = ""
+admin_user = "SYSOP"
+# Generate with: pyreporter hash-password
+admin_password_hash = ""
+
+[users]
+
+[aprs_is]
+enabled = false
+server = "rotate.aprs2.net"
+port = 14580
+passcode = ""
+filter = ""
+rf_to_is = false
+is_to_rf_messages = false
+is_to_rf_non_messages = false
+
+[digipeater]
+enabled = false
+alias = ""
+wide1_1 = false
+widen_n = false
+max_hops = 2
+anti_flood_seconds = 30
+callsign_allow = ""
+callsign_deny = ""
+
+[beacon]
+enabled = false
+interval_seconds = 1800
+destination = "APRS"
+path = "WIDE1-1,WIDE2-1"
+text = ">pyReporter APRS node"
+symbol_table = "/"
+symbol_code = ">"
+include_position = true
+
+[weather]
+enabled = false
+source = "disabled"
+station_type = ""
+interval_seconds = 600
+weather_underground_enabled = false
+weather_underground_station = ""
+weather_underground_password = ""
+
+[telemetry]
+enabled = false
+interval_seconds = 600
+include_packet_counters = true
+include_decode_efficiency = true
+
+[remote]
+kiss_tcp_output_enabled = false
+kiss_tcp_output_port = 8100
+telnet_monitor_enabled = false
+telnet_monitor_port = 8023
+
+[profile]
+name = "custom"
+
+[safety]
+rf_transmit_enabled = false
+transmit_confirm_text = "TRANSMIT"

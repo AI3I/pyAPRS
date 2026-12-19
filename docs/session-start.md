@@ -10,14 +10,17 @@ features out of pyBulletin.
 
 ## Product Goal
 
-Build an APRS/reporting suite with:
+Build a full APRS node/reporting suite with:
 
 - receive-only APRS monitoring first
 - web administration from the start
-- token-protected admin access
+- conventional `SYSOP` username/password admin access
 - KISS TCP support first, especially through Dire Wolf
-- later KISS serial, native AFSK reuse, APRS-IS, beaconing, objects/items,
-  weather, telemetry, and igate/digipeat policy
+- micro-node deployment support for Raspberry Pi and Kits4Hams SHARI /
+  SA818-style hardware
+- APRS protocol fluency targeting APRS 1.0.1, 1.1, and practical 1.2 updates
+- later KISS serial, native AFSK reuse from pyBulletin, APRS-IS, beaconing,
+  objects/items, weather, telemetry, messaging, and igate/digipeat policy
 
 ## Relationship To pyBulletin
 
@@ -37,9 +40,16 @@ pyReporter should become the APRS tool:
 - APRS-IS integration
 - web dashboard and administration
 - optional RF beaconing and igate/digipeat behavior
+- full APRS node operation with small RF hardware
 
 The two projects can share concepts and some copied code, but should not become
 the same service.
+
+Important RF design point: Dire Wolf KISS TCP is the first supported path, but
+not the only intended path. Keep KISS TCP, KISS serial, and native AFSK as peer
+transport backends feeding the same APRS runtime. pyBulletin's native AFSK,
+HDLC, audio, PTT selector, and RF doctor/test patterns are intended future
+source material for pyReporter once APRS application behavior is stable.
 
 ## Building Blocks Carried Over
 
@@ -66,9 +76,12 @@ Implemented:
 - Python package metadata
 - basic README
 - config file at `config/pyreporter.toml`
-- token-generated web admin scaffold
+- `SYSOP` username/password web admin scaffold
 - static admin dashboard shell
 - APRS parser for plain-text AX.25 UI frames
+- receive-only KISS TCP runtime for Dire Wolf-style TCP KISS ports
+- in-memory heard-station and recent-packet store
+- authenticated station and packet admin API endpoints
 - tests for AX.25/KISS/HDLC, APRS parsing, and web admin auth/status
 
 Useful commands before the package is installed:
@@ -76,15 +89,15 @@ Useful commands before the package is installed:
 ```bash
 python3 -m pytest -q
 PYTHONPATH=src python3 -m pyreporter.cli generate-admin-token
+PYTHONPATH=src python3 -m pyreporter.cli generate-admin-password
+PYTHONPATH=src python3 -m pyreporter.cli hash-password
 PYTHONPATH=src python3 -m pyreporter.cli --config config/pyreporter.toml serve-web
 ```
 
 Not implemented yet:
 
-- live KISS TCP listener
 - serial KISS listener
 - database/storage
-- live web dashboard updates
 - APRS-IS client
 - digipeat/igate policy
 - station/object/weather normalization
@@ -92,20 +105,20 @@ Not implemented yet:
 
 ## Recommended Next Development Order
 
-1. Add a KISS TCP receive loop that connects to Dire Wolf and emits decoded
-   AX.25 frames.
-2. Feed UI frames into `pyreporter.aprs.parse_ax25_ui`.
-3. Add an in-memory station/heard store.
-4. Expose `/api/admin/stations` in the web admin.
-5. Add a dashboard table/map-friendly JSON model.
-6. Add persistent SQLite storage.
-7. Add APRS-IS only after local RF receive is stable.
-8. Add beaconing and igate/digipeat policy last, because policy mistakes can
+1. Exercise the KISS TCP receiver against a real Dire Wolf instance and sample
+   local APRS traffic.
+2. Add map-friendly position/object/weather normalization.
+3. Add persistent SQLite storage.
+4. Add KISS serial support.
+5. Add APRS-IS only after local RF receive is stable.
+6. Add beaconing and igate/digipeat policy last, because policy mistakes can
    create RF or APRS-IS network problems.
 
 ## Hardware Direction
 
-Use Dire Wolf KISS TCP first. That covers many interfaces without custom code:
+Use Dire Wolf KISS TCP first. That covers many interfaces without custom code
+and is the right first deployment path for micro-nodes such as Raspberry Pi +
+Kits4Hams SHARI / SA818 boards:
 
 - SHARI / SA818 boards
 - Kits4Hams DINAH / PAUL
@@ -115,7 +128,9 @@ Use Dire Wolf KISS TCP first. That covers many interfaces without custom code:
 - normal USB soundcards with VOX or external PTT
 
 Native AFSK should be considered later after the APRS application shape is
-stable.
+stable. When that starts, use pyBulletin's Bell 202 audio, HDLC, logical RF
+port, and PTT selector work as the reference instead of inventing a second RF
+stack.
 
 ## Important Tone For Future Work
 

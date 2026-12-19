@@ -3,56 +3,187 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>pyReporter Admin</title>
+<title>pyReporter Activity</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<main class="shell">
+<main class="shell public-shell">
   <section class="topbar">
     <div>
       <h1>pyReporter</h1>
       <p id="health">Checking service...</p>
     </div>
-    <button id="logout" class="secondary">Logout</button>
+    <a class="button secondary" href="/sysop">SysOp</a>
   </section>
 
-  <section id="login" class="panel">
-    <h2>Admin Access</h2>
-    <form id="login-form">
-      <label for="token">Token</label>
-      <input id="token" name="token" type="password" autocomplete="current-password">
-      <button type="submit">Login</button>
-    </form>
-    <p id="login-error" class="error"></p>
-  </section>
-
-  <section id="dashboard" class="dashboard hidden">
+  <section class="dashboard">
     <article class="panel">
-      <h2>Node</h2>
-      <dl>
-        <dt>Call</dt><dd id="node-call">-</dd>
-        <dt>Name</dt><dd id="node-name">-</dd>
-        <dt>Locator</dt><dd id="node-locator">-</dd>
-      </dl>
+      <header><h2>Node</h2></header>
+      <div class="body">
+        <dl>
+          <dt>Call</dt><dd id="public-node-call">-</dd>
+          <dt>Name</dt><dd id="public-node-name">-</dd>
+          <dt>Locator</dt><dd id="public-node-locator">-</dd>
+        </dl>
+      </div>
     </article>
     <article class="panel">
-      <h2>RF Input</h2>
-      <dl>
-        <dt>Transport</dt><dd id="kiss-transport">-</dd>
-        <dt>KISS TCP</dt><dd id="kiss-tcp">-</dd>
-        <dt>Port</dt><dd id="kiss-port">-</dd>
-      </dl>
+      <header><h2>RF/APRS-IS</h2></header>
+      <div class="body">
+        <dl>
+          <dt>RF Input</dt><dd id="public-rf-state">-</dd>
+          <dt>Frames</dt><dd id="public-frames">-</dd>
+          <dt>Packets</dt><dd id="public-packets">-</dd>
+          <dt>Stations</dt><dd id="public-stations">-</dd>
+          <dt>APRS-IS</dt><dd id="public-aprs-is">-</dd>
+        </dl>
+      </div>
     </article>
-    <article class="panel">
-      <h2>APRS</h2>
-      <dl>
-        <dt>Runtime</dt><dd id="aprs-runtime">-</dd>
-        <dt>Receive</dt><dd id="aprs-receive">-</dd>
-        <dt>APRS-IS</dt><dd id="aprs-is">-</dd>
-      </dl>
+    <article class="panel activity-panel">
+      <header><h2>Station Map</h2></header>
+      <div class="body">
+        <div id="station-map" class="station-map leaflet-map">
+          <div class="map-empty">No positioned stations yet.</div>
+        </div>
+      </div>
+    </article>
+    <article class="panel activity-panel">
+      <header><h2>Positioned Stations</h2></header>
+      <div class="body">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Call</th>
+                <th>Entity</th>
+                <th>Last Heard</th>
+                <th>Latitude</th>
+                <th>Longitude</th>
+                <th>Payload</th>
+                <th>Channel</th>
+              </tr>
+            </thead>
+            <tbody id="station-body">
+              <tr><td colspan="7">No positioned stations yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="pagination" data-pagination="station">
+          <button id="station-page-prev" class="secondary small" type="button">Previous</button>
+          <span id="station-page-info">-</span>
+          <button id="station-page-next" class="secondary small" type="button">Next</button>
+          <label for="station-page-size">Rows</label>
+          <select id="station-page-size"><option value="10">10</option><option value="25" selected>25</option><option value="50">50</option><option value="100">100</option></select>
+        </div>
+      </div>
+    </article>
+    <article class="panel activity-panel">
+      <header><h2>Station Detail</h2></header>
+      <div class="body">
+        <dl id="station-detail">
+          <dt>Station</dt><dd>Select a positioned station.</dd>
+        </dl>
+        <div class="table-wrap station-history-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Type</th>
+                <th>Text</th>
+                <th>Path</th>
+                <th>Channel</th>
+              </tr>
+            </thead>
+            <tbody id="station-history">
+              <tr><td colspan="5">No station selected.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </article>
+    <article class="panel activity-panel">
+      <header><h2>APRS-IS Messages</h2></header>
+      <div class="body">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>From</th>
+                <th>To</th>
+                <th>Kind</th>
+                <th>Message</th>
+                <th>ID</th>
+                <th>Path</th>
+              </tr>
+            </thead>
+            <tbody id="message-body">
+              <tr><td colspan="7">No APRS-IS messages heard yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="pagination" data-pagination="message">
+          <button id="message-page-prev" class="secondary small" type="button">Previous</button>
+          <span id="message-page-info">-</span>
+          <button id="message-page-next" class="secondary small" type="button">Next</button>
+          <label for="message-page-size">Rows</label>
+          <select id="message-page-size"><option value="10" selected>10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select>
+        </div>
+      </div>
+    </article>
+    <article class="panel activity-panel">
+      <header><h2>Recent Local APRS Activity</h2></header>
+      <div class="body">
+        <div class="activity-filters">
+          <div class="field"><label for="activity-filter-source">Source</label><input id="activity-filter-source" type="search" placeholder="CALL"></div>
+          <div class="field"><label for="activity-filter-type">Type</label><select id="activity-filter-type"><option value="">All types</option></select></div>
+          <div class="field"><label for="activity-filter-path">Path Contains</label><input id="activity-filter-path" type="search" placeholder="qAR, WIDE, TCPIP"></div>
+          <div class="field"><label for="activity-filter-symbol">Symbol</label><input id="activity-filter-symbol" type="search" placeholder="/_"></div>
+          <div class="field"><label for="activity-filter-channel">Channel</label><select id="activity-filter-channel"><option value="">All channels</option><option value="aprs-is">APRS-IS</option><option value="rf">RF</option><option value="injected">Injected</option></select></div>
+          <div class="field"><label for="activity-filter-range">Range km</label><input id="activity-filter-range" type="number" min="0" step="1" placeholder="Any"></div>
+          <div class="field"><label for="activity-filter-class">Packet Class</label><select id="activity-filter-class"><option value="">All packets</option><option value="positioned">Positioned</option><option value="weather">Weather</option><option value="object-item">Objects/Items</option><option value="message">Messages</option></select></div>
+          <button id="activity-filter-reset" class="secondary" type="button">Reset</button>
+        </div>
+        <section class="decoded-strip" aria-label="Decoded packet">
+          <header><h3>Decoded Packet</h3></header>
+          <dl id="packet-detail" class="packet-detail">
+            <dt>Packet</dt><dd>The newest visible APRS packet is selected automatically.</dd>
+          </dl>
+        </section>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Source</th>
+                <th>Entity</th>
+                <th>Destination</th>
+                <th>Path</th>
+                <th>Type</th>
+                <th>Symbol</th>
+                <th>Position</th>
+                <th>Payload</th>
+                <th>Channel</th>
+              </tr>
+            </thead>
+            <tbody id="activity-body">
+              <tr><td colspan="10">No local APRS activity heard yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="pagination" data-pagination="activity">
+          <button id="activity-page-prev" class="secondary small" type="button">Previous</button>
+          <span id="activity-page-info">-</span>
+          <button id="activity-page-next" class="secondary small" type="button">Next</button>
+          <label for="activity-page-size">Rows</label>
+          <select id="activity-page-size"><option value="10">10</option><option value="25" selected>25</option><option value="50">50</option><option value="100">100</option></select>
+        </div>
+      </div>
     </article>
   </section>
 </main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
