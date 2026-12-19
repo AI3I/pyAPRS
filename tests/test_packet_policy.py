@@ -55,7 +55,7 @@ def test_build_beacon_packet_prefers_position_when_configured():
 
     packet = build_beacon_packet(node, beacon)
 
-    assert packet.info == "!4000.00N/07500.00W>node"
+    assert packet.info == "!4000.00NI07500.00W&node"
 
 
 def test_digipeater_policy_rewrites_wide1_once_and_suppresses_duplicate():

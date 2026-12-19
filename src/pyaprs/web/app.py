@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 import signal
 import time
@@ -11,6 +12,8 @@ from typing import Any
 from .. import __version__
 from ..aprs import parse_ax25_ui
 from ..auth import hash_password, verify_password
+from ..telemetry import metric_catalog
+from ..weather import PROVIDERS as WEATHER_PROVIDERS, WeatherError
 from ..ax25.frame import AX25Frame
 from ..callsign import normalize_callsign
 from ..config import (
@@ -23,6 +26,7 @@ from ..config import (
 from ..grid import grid_from_latlon, latlon_from_grid
 from ..policy import DigipeaterPolicy
 from ..runtime import aprs_is_passcode, parse_aprs_is_line, test_aprs_is_connection
+from ..direwolf import apply_kiss_params, direwolf_report, probe_kiss
 from ..runtime import build_beacon_packet, test_kiss_tcp_connection
 from ..store import APRSHeardStore
 from ..web_server import HTTPRequest, HTTPResponse
@@ -49,6 +53,8 @@ class WebApp:
         receiver: Any = None,
         aprs_is: Any = None,
         beacon: Any = None,
+        weather: Any = None,
+        telemetry: Any = None,
         config_path: str | Path | None = None,
     ) -> None:
         self._cfg = cfg
@@ -56,9 +62,12 @@ class WebApp:
         self._receiver = receiver
         self._aprs_is = aprs_is
         self._beacon = beacon
+        self._weather = weather
+        self._telemetry = telemetry
         self._sessions = SessionStore()
         self._config_path = Path(config_path) if config_path else None
         self.static_dir = _STATIC_DIR
+        self._started_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
     async def handle_request(self, req: HTTPRequest) -> HTTPResponse | None:
         path = req.path.rstrip("/") or "/"
@@ -98,7 +107,11 @@ class WebApp:
         if path == "/api/admin/users" and req.method == "GET":
             if not await self._authorized(req):
                 return HTTPResponse.json({"error": "Unauthorized"}, status=401)
-            return HTTPResponse.json({"users": self._users()})
+            sess = await self._session(req)
+            return HTTPResponse.json({
+                "users": self._users(),
+                "current_user": sess.username.upper() if sess else "",
+            })
         if path == "/api/admin/users" and req.method == "POST":
             if not await self._authorized(req):
                 return HTTPResponse.json({"error": "Unauthorized"}, status=401)
@@ -107,6 +120,9 @@ class WebApp:
             if not await self._authorized(req):
                 return HTTPResponse.json({"error": "Unauthorized"}, status=401)
             username = path.rsplit("/", 1)[-1]
+            sess = await self._session(req)
+            if sess and sess.username.upper() == username.strip().upper():
+                return HTTPResponse.bad_request("you cannot delete the account you are logged in as")
             return self._delete_user(username)
         if path == "/api/admin/config" and req.method == "GET":
             if not await self._authorized(req):
@@ -148,6 +164,17 @@ class WebApp:
             if not await self._authorized(req):
                 return HTTPResponse.json({"error": "Unauthorized"}, status=401)
             return self._setup_aprs_is_receive_only(req)
+        if path == "/api/admin/direwolf" and req.method == "GET":
+            if not await self._authorized(req):
+                return HTTPResponse.json({"error": "Unauthorized"}, status=401)
+            return HTTPResponse.json(await self._direwolf_report())
+        if path == "/api/admin/direwolf/apply" and req.method == "POST":
+            if not await self._authorized(req):
+                return HTTPResponse.json({"error": "Unauthorized"}, status=401)
+            k = self._cfg.kiss
+            if k.transport != "tcp":
+                return HTTPResponse.json({"ok": False, "error": "The radio connection is off."})
+            return HTTPResponse.json(await apply_kiss_params(k.tcp_host, k.tcp_port, k, k.default_port))
         if path == "/api/admin/kiss/test" and req.method == "POST":
             if not await self._authorized(req):
                 return HTTPResponse.json({"error": "Unauthorized"}, status=401)
@@ -172,6 +199,44 @@ class WebApp:
                 return HTTPResponse.json({"error": "beacon service is not available"}, status=503)
             result = await self._beacon.send_once()
             return HTTPResponse.json(result, status=200 if result["ok"] else 502)
+        if path in ("/api/admin/weather/check", "/api/admin/weather/send",
+                    "/api/admin/telemetry/preview", "/api/admin/telemetry/send") and req.method == "POST":
+            if not await self._authorized(req):
+                return HTTPResponse.json({"error": "Unauthorized"}, status=401)
+            service = self._weather if "/weather/" in path else self._telemetry
+            if service is None:
+                return HTTPResponse.json({"error": "service is not running"}, status=503)
+            if path.endswith("/check"):
+                result = await service.check_provider()
+            elif path.endswith("/preview"):
+                result = {"ok": True, **service.preview()}
+            else:
+                result = await service.send_now()
+            return HTTPResponse.json(result, status=200 if result.get("ok") else 502)
+        if path in ("/api/admin/weather/test/preview", "/api/admin/weather/test/send") and req.method == "POST":
+            if not await self._authorized(req):
+                return HTTPResponse.json({"error": "Unauthorized"}, status=401)
+            if self._weather is None:
+                return HTTPResponse.json({"error": "weather service is not running"}, status=503)
+            try:
+                body = json.loads(req.body.decode() or "{}")
+                case = body.get("case", "complete")
+                packet = self._weather.test_packet(case)
+            except (ValueError, AttributeError, TypeError) as exc:
+                return HTTPResponse.json({"error": str(exc)}, status=400)
+            except WeatherError as exc:
+                return HTTPResponse.json({"error": str(exc)}, status=400)
+            if path.endswith("/preview"):
+                return HTTPResponse.json({"ok": True, "packet": self._weather.test_packet_dict(packet)})
+            safety = self._transmit_safety_response(req)
+            if safety is not None:
+                return safety
+            result = await self._weather.send_test_packet(case)
+            return HTTPResponse.json(result, status=200 if result["ok"] else 502)
+        if path == "/api/admin/telemetry/catalog" and req.method == "GET":
+            if not await self._authorized(req):
+                return HTTPResponse.json({"error": "Unauthorized"}, status=401)
+            return HTTPResponse.json(metric_catalog())
         if path == "/api/admin/inject/samples" and req.method == "GET":
             if not await self._authorized(req):
                 return HTTPResponse.json({"error": "Unauthorized"}, status=401)
@@ -211,7 +276,7 @@ class WebApp:
         return None
 
     async def _login(self, req: HTTPRequest) -> HTTPResponse:
-        password_auth = bool(self._cfg.web.admin_password_hash)
+        password_auth = bool(self._cfg.web.admin_password_hash or self._cfg.users)
         if not password_auth and not self._cfg.web.admin_token:
             return HTTPResponse.json(
                 {"error": "admin credentials are not configured"},
@@ -433,6 +498,17 @@ class WebApp:
             "restart_required": True,
         })
 
+    async def _direwolf_report(self) -> dict[str, Any]:
+        k = self._cfg.kiss
+        reach = await probe_kiss(k.tcp_host, k.tcp_port) if k.transport == "tcp" else {"ok": False, "off": True}
+        return direwolf_report(
+            kiss_cfg=k, host=k.tcp_host, port=k.tcp_port, conf_path=k.direwolf_conf,
+            node_call=self._cfg.node.call, reachable=reach,
+            app_beacons=self._cfg.beacon.enabled, app_digipeats=self._cfg.digipeater.enabled,
+            app_igate=self._cfg.aprs_is.enabled and bool(getattr(self._cfg.aprs_is, "rf_to_is", False)),
+            app_name="pyAPRS",
+        )
+
     async def _test_kiss(self, req: HTTPRequest) -> HTTPResponse:
         try:
             body = json.loads(req.body.decode() or "{}")
@@ -485,8 +561,27 @@ class WebApp:
             "aprs_is_messages": self._heard.messages(limit=50, channel="aprs-is"),
             "stations": self._heard.stations(limit=100),
             "map_stations": self._heard.map_stations(limit=100),
+            "stats": self._heard.activity_stats(
+                **self._node_position(),
+            ),
+            "beacon_interval_seconds": self._cfg.beacon.interval_seconds,
+            "weather": self._public_weather(),
+            "started_at": self._started_at,
             "version": __version__,
         }
+
+    def _public_weather(self) -> dict:
+        if self._weather is None or not self._cfg.weather.enabled:
+            return {"enabled": False}
+        status = self._weather.status()
+        return {key: status.get(key) for key in (
+            "enabled", "provider", "observation", "last_rf_at", "last_aprs_is_at", "last_error")}
+
+    def _node_position(self) -> dict:
+        lat, lon = self._cfg.node.latitude, self._cfg.node.longitude
+        if not lat and not lon:
+            return {"node_lat": None, "node_lon": None}
+        return {"node_lat": lat, "node_lon": lon}
 
     def _public_status(self) -> dict:
         receiver = self._receiver.status() if self._receiver else {
@@ -558,15 +653,13 @@ class WebApp:
                 "heard": heard,
             },
             "subsystems": {
-                "weather": {
+                "weather": self._weather.status() if self._weather else {
                     "enabled": self._cfg.weather.enabled,
                     "source": self._cfg.weather.source,
-                    "station_type": self._cfg.weather.station_type or "generic",
-                    "interval_seconds": self._cfg.weather.interval_seconds,
-                    "weather_underground_enabled": (
-                        self._cfg.weather.weather_underground_enabled
-                    ),
-                    "runtime": "not implemented",
+                    "provider": WEATHER_PROVIDERS.get(self._cfg.weather.source, ""),
+                    "runtime": "not running",
+                    "observation": None,
+                    "last_error": "",
                 },
                 "digipeater": {
                     "enabled": self._cfg.digipeater.enabled,
@@ -575,10 +668,10 @@ class WebApp:
                     "widen_n": self._cfg.digipeater.widen_n,
                     "rf_transmit_blocked": not self._cfg.safety.rf_transmit_enabled,
                 },
-                "telemetry": {
+                "telemetry": self._telemetry.status() if self._telemetry else {
                     "enabled": self._cfg.telemetry.enabled,
                     "interval_seconds": self._cfg.telemetry.interval_seconds,
-                    "runtime": "configured only",
+                    "runtime": "not running",
                 },
                 "remote": {
                     "kiss_tcp_output_enabled": self._cfg.remote.kiss_tcp_output_enabled,

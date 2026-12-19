@@ -1,5 +1,5 @@
 [Unit]
-Description=pyAPRS APRS node web service
+Description=pyAPRS Node web service
 After=network-online.target
 Wants=network-online.target
 

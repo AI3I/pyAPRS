@@ -102,12 +102,13 @@ _WEATHER_RE = re.compile(
     r"(?:c(?P<wind_direction>\d{3}|\.{3}))?"
     r"(?:s(?P<wind_speed>\d{3}|\.{3}))?"
     r"(?:g(?P<wind_gust>\d{3}|\.{3}))?"
-    r"(?:t(?P<temperature_f>-?\d{3}|\.{3}))?"
+    r"(?:t(?P<temperature_f>-\d{2}|\d{3}|\.{3}))?"
     r"(?:r(?P<rain_1h>\d{3}|\.{3}))?"
     r"(?:p(?P<rain_24h>\d{3}|\.{3}))?"
     r"(?:P(?P<rain_since_midnight>\d{3}|\.{3}))?"
     r"(?:h(?P<humidity>\d{2}|100|\.{2,3}))?"
     r"(?:b(?P<pressure>\d{5}|\.{5}))?"
+    r"(?:L(?P<luminosity>\d{3})|l(?P<luminosity_1000>\d{3}))?"
 )
 _MESSAGE_ID_RE = re.compile(r"^[!-z|~]{1,5}$")
 
@@ -148,6 +149,12 @@ def parse_info(
         message = _parse_message_payload(info)
         if message:
             addressee, text, message_kind, message_id = message
+            # PARM./UNIT./EQNS./BITS. "messages" (usually to the sender itself) define the
+            # sender's telemetry channels (APRS 1.01 ch. 13). They are not messages to anyone.
+            setup = _TELEMETRY_SETUP_RE.match(text) if message_kind == "message" else None
+            if setup:
+                category = "telemetry"
+                message_kind = f"telemetry-{setup.group(1).lower()}"
         else:
             category = "other"
     elif type_code == ">":
@@ -202,6 +209,9 @@ def parse_info(
         comment=comment,
         weather=weather,
     )
+
+
+_TELEMETRY_SETUP_RE = re.compile(r"^(PARM|UNIT|EQNS|BITS)\.")
 
 
 def _parse_message_payload(info: str) -> tuple[str, str, str, str] | None:
@@ -517,7 +527,7 @@ def _parse_weather_payload(
     for key, value in match.groupdict().items():
         parsed = _parse_weather_value(key, value)
         if parsed is not None:
-            weather[key] = parsed
+            weather["luminosity" if key == "luminosity_1000" else key] = parsed
     return weather or None
 
 
@@ -525,6 +535,10 @@ def _parse_weather_value(key: str, value: str | None) -> float | int | None:
     if not value or "." in value:
         return None
     number = int(value)
+    if key == "humidity" and number == 0:
+        return 100            # APRS: h00 means 100%
+    if key == "luminosity_1000":
+        return number + 1000
     if key.startswith("rain_"):
         return round(number / 100.0, 2)
     if key == "pressure":

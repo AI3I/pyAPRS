@@ -1,25 +1,28 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script>if (localStorage.getItem("pyaprs_theme") === "light") document.documentElement.classList.add("light");</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>pyAPRS SysOp</title>
+<title>pyAPRS System Operator</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <main class="shell">
   <section class="mast">
     <div>
-      <h1>pyAPRS</h1>
-      <p id="health">Checking service...</p>
+      <h1>&#128225; pyAPRS System Operator Console</h1>
+      <p class="mast-sub">Private system operator workspace for the pyAPRS Node: radio and APRS-IS links, iGate and digipeater policy, beacons, weather, and telemetry.</p>
+      <p id="health" class="hidden"></p>
     </div>
     <div class="mast-actions">
-      <div class="pillbar">
-        <span class="pill">System Operator Console</span>
-        <span class="pill">APRS Node</span>
+      <div class="statusline" id="who" title="Who is signed in, the radio and APRS-IS link state, and the pyAPRS version.">Awaiting System Operator login.</div>
+      <div class="actions">
+        <a class="button secondary" href="/" title="Open the public Activity page (no login needed).">Activity Page</a>
+        <button id="reload" class="secondary hidden" type="button" title="Reload status and settings from the backend.">Refresh Console</button>
+        <button id="theme-toggle" class="secondary" type="button" title="Switch between the dark and light themes (the public page follows the same choice).">Toggle Theme</button>
+        <button id="logout" class="secondary" type="button" title="End the current System Operator web session.">Log Out</button>
       </div>
-      <a class="button secondary" href="/">Activity</a>
-      <button id="logout" class="secondary">Logout</button>
     </div>
   </section>
 
@@ -42,29 +45,33 @@
       <article class="sidebar-panel">
         <header>
           <div class="sidebar-heading">
-            <h2>Console</h2>
-            <span class="node-badge" id="sidebar-node-call">-</span>
+            <h2>Navigate</h2>
+            <span class="node-badge" id="sidebar-node-call" title="This node's callsign.">-</span>
           </div>
         </header>
         <div class="body">
           <nav class="sidebar-nav" aria-label="SysOp sections">
-            <a href="#node" data-tab-target="node">Node <span>Identity</span></a>
-            <a href="#rf" data-tab-target="rf">RF/KISS <span>Interface</span></a>
-            <a href="#aprs-is" data-tab-target="aprs-is">APRS-IS <span>Gateway</span></a>
-            <a href="#digi" data-tab-target="digi">Digi/iGate <span>Policy</span></a>
-            <a href="#beacon" data-tab-target="beacon">Beacon <span>Transmit</span></a>
-            <a href="#testing" data-tab-target="testing">Testing <span>Off-Air</span></a>
-            <a href="#weather" data-tab-target="weather">Weather <span>WX</span></a>
-            <a href="#runtime" data-tab-target="runtime">Runtime <span>Ops</span></a>
+            <a href="#node" data-tab-target="node" title="Callsign, location, grid square, and the master transmit switch."><strong>Node</strong><span>Identity</span></a>
+            <a href="#rf" data-tab-target="rf" title="Connection to Dire Wolf (KISS TCP) for receiving and transmitting on RF."><strong>RF/KISS</strong><span>Interface</span></a>
+            <a href="#aprs-is" data-tab-target="aprs-is" title="Internet APRS server login, download filter, and message gating."><strong>APRS-IS</strong><span>Gateway</span></a>
+            <a href="#digi" data-tab-target="digi" title="Digipeater aliases and limits, and what the iGate passes between RF and APRS-IS."><strong>Digipeat/iGate</strong><span>Policy</span></a>
+            <a href="#beacon" data-tab-target="beacon" title="This node's own position/status beacon."><strong>Beacon</strong><span>Transmit</span></a>
+            <a href="#testing" data-tab-target="testing" title="Decode packets, inject test packets, and simulate iGate/digipeater decisions."><strong>Packet Tools</strong><span>Decode/Test</span></a>
+            <a href="#weather" data-tab-target="weather" title="Report weather from your station's online service (Ambient, WU, Ecowitt, Tempest, WeatherLink)."><strong>Weather</strong><span>WX Reports</span></a>
+            <a href="#telemetry" data-tab-target="telemetry" title="APRS telemetry channels: node health, link states, sensors and other inputs."><strong>Telemetry</strong><span>Node Health</span></a>
+            <a href="#runtime" data-tab-target="runtime" title="Live diagnostics, remote outputs, and service restart."><strong>Runtime</strong><span>Ops</span></a>
+            <a href="#sysops" data-tab-target="sysops" title="System Operator accounts for this console."><strong>SysOps</strong><span>Accounts</span></a>
           </nav>
         </div>
       </article>
       <article class="sidebar-panel">
-        <header><h2>Runtime</h2></header>
+        <header><h2>At A Glance</h2></header>
         <div class="body sidebar-metrics">
-          <div class="sidebar-metric"><label>Packets</label><strong id="side-packets">0</strong></div>
-          <div class="sidebar-metric"><label>Stations</label><strong id="side-stations">0</strong></div>
-          <div class="sidebar-metric wide"><label>APRS-IS</label><strong id="side-aprs-is">-</strong></div>
+          <div class="sidebar-metric wide" title="pyAPRS version running on this node."><label>Software</label><strong id="side-version">-</strong></div>
+          <div class="sidebar-metric" title="APRS packets stored (RF and APRS-IS)."><label>Packets</label><strong id="side-packets">0</strong></div>
+          <div class="sidebar-metric" title="Distinct stations heard."><label>Stations</label><strong id="side-stations">0</strong></div>
+          <div class="sidebar-metric" title="Dire Wolf (KISS) link state." data-tip="Dire Wolf (KISS) link state."><label>Radio</label><strong id="side-radio">-</strong></div>
+          <div class="sidebar-metric" title="APRS-IS server connection state." data-tip="APRS-IS server connection state."><label>APRS-IS</label><strong id="side-aprs-is">-</strong></div>
         </div>
       </article>
     </aside>
@@ -87,6 +94,22 @@
         <dt>KISS TCP</dt><dd id="kiss-tcp">-</dd>
         <dt>Port</dt><dd id="kiss-port">-</dd>
       </dl>
+      </div>
+    </article>
+    <article class="panel" data-tab-panel="rf" id="dw-panel">
+      <header><h2>Dire Wolf</h2></header>
+      <div class="body">
+        <ul class="dw-warn" id="dw-warnings"></ul>
+        <table class="dw-timing">
+          <thead><tr><th>Timing</th><th title="The value in direwolf.conf, or Dire Wolf's built-in default.">direwolf.conf</th><th title="What pyAPRS sends to Dire Wolf each time it connects.">pyAPRS sends</th><th title="What the radio channel is using now.">In use</th></tr></thead>
+          <tbody id="dw-timing"></tbody>
+        </table>
+        <dl class="dw-conf" id="dw-conf"></dl>
+        <div class="button-row">
+          <button type="button" id="dw-apply" class="secondary" title="Send the saved TXDELAY/TXTAIL/PERSIST/SLOTTIME to Dire Wolf now. pyAPRS also sends them every time it connects.">Apply timing now</button>
+          <button type="button" id="dw-refresh" class="secondary" title="Re-read direwolf.conf and check the KISS port again.">Check again</button>
+        </div>
+        <p id="dw-message" class="form-message"></p>
       </div>
     </article>
     <article class="panel" data-tab-panel="aprs-is runtime">
@@ -166,8 +189,8 @@
           <dl>
             <dt>Weather</dt><dd id="diag-weather-state">-</dd>
             <dt>Weather Source</dt><dd id="diag-weather-source">-</dd>
-            <dt>Weather Type</dt><dd id="diag-weather-type">-</dd>
-            <dt>WU Upload</dt><dd id="diag-wu-state">-</dd>
+            <dt>Last reading</dt><dd id="diag-weather-type">-</dd>
+            <dt>Weather error</dt><dd id="diag-wu-state">-</dd>
             <dt>Digipeater</dt><dd id="diag-digi-state">-</dd>
             <dt>Digi Policy</dt><dd id="diag-digi-policy">-</dd>
             <dt>Telemetry</dt><dd id="diag-telemetry-state">-</dd>
@@ -177,29 +200,7 @@
         </section>
       </div>
     </article>
-    <article class="panel stations-panel" data-tab-panel="testing">
-      <header><h2>Heard Stations</h2></header>
-      <div class="body">
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Call</th>
-              <th>Last Heard</th>
-              <th>Packets</th>
-              <th>Type</th>
-              <th>Text</th>
-              <th>Path</th>
-            </tr>
-          </thead>
-          <tbody id="stations-body">
-            <tr><td colspan="6">No stations heard.</td></tr>
-          </tbody>
-        </table>
-      </div>
-      </div>
-    </article>
-    <article class="panel config-panel" data-tab-panel="node rf aprs-is digi beacon testing weather runtime">
+    <article class="panel config-panel" data-tab-panel="node rf aprs-is digi beacon testing weather telemetry runtime">
       <header><h2>Configuration and Tools</h2></header>
       <div class="body">
         <form id="config-form" class="config-form">
@@ -209,8 +210,8 @@
             <p class="section-note">Who and where this station is. The location is needed for the APRS-IS radius filter and for position beacons. Use decimal degrees, with south and west as negative (e.g. 40.12345, -79.12345), or enter a grid square and click Use Grid Center.</p>
             <div class="field"><label for="cfg-node-call">Station callsign (with SSID, e.g. N0CALL-10)</label><input id="cfg-node-call" type="text"></div>
             <div class="field"><label for="cfg-node-name">Station name (shown in this console)</label><input id="cfg-node-name" type="text"></div>
-            <div class="field"><label for="cfg-node-latitude">Latitude (decimal degrees)</label><input id="cfg-node-latitude" type="number" step="0.00001" min="-90" max="90" placeholder="40.12345"></div>
-            <div class="field"><label for="cfg-node-longitude">Longitude (decimal degrees, west is negative)</label><input id="cfg-node-longitude" type="number" step="0.00001" min="-180" max="180" placeholder="-75.12345"></div>
+            <div class="field"><label for="cfg-node-latitude">Latitude (decimal degrees)</label><input id="cfg-node-latitude" type="number" step="any" min="-90" max="90" placeholder="40.751630"></div>
+            <div class="field"><label for="cfg-node-longitude">Longitude (decimal degrees, west is negative)</label><input id="cfg-node-longitude" type="number" step="any" min="-180" max="180" placeholder="-79.551400"></div>
             <div class="field wide"><label for="cfg-node-locator">Maidenhead grid square (e.g. FN00aa)</label><input id="cfg-node-locator" type="text" placeholder="FN00aa"></div>
             <div class="button-row wide">
               <button type="button" id="grid-from-latlon" class="secondary" title="Fill in the grid square from the latitude and longitude">Grid from Lat/Lon</button>
@@ -231,6 +232,11 @@
             <div class="field"><label for="cfg-kiss-host">TNC address</label><input id="cfg-kiss-host" type="text"></div>
             <div class="field"><label for="cfg-kiss-port">TNC TCP port</label><input id="cfg-kiss-port" type="number" min="1" max="65535"></div>
             <div class="field"><label for="cfg-kiss-default-port">Radio channel on the TNC (usually 0)</label><input id="cfg-kiss-default-port" type="number" min="0" max="15"></div>
+            <div class="field"><label for="cfg-kiss-txdelay">TXDELAY (ms, blank = Dire Wolf's)</label><input id="cfg-kiss-txdelay" type="number" min="0" max="2550" step="10" placeholder="Dire Wolf's"></div>
+            <div class="field"><label for="cfg-kiss-txtail">TXTAIL (ms)</label><input id="cfg-kiss-txtail" type="number" min="0" max="2550" step="10" placeholder="Dire Wolf's"></div>
+            <div class="field"><label for="cfg-kiss-persist">PERSIST (1-255)</label><input id="cfg-kiss-persist" type="number" min="0" max="255" placeholder="Dire Wolf's"></div>
+            <div class="field"><label for="cfg-kiss-slottime">SLOTTIME (ms)</label><input id="cfg-kiss-slottime" type="number" min="0" max="2550" step="10" placeholder="Dire Wolf's"></div>
+            <div class="field wide"><label for="cfg-kiss-direwolf-conf">Dire Wolf config file (for the read-only view below)</label><input id="cfg-kiss-direwolf-conf" type="text" placeholder="/opt/pyAPRS/direwolf.conf"></div>
             <div class="button-row wide">
               <button type="button" id="kiss-test" class="secondary">Test Radio Connection</button>
             </div>
@@ -291,7 +297,7 @@
           </fieldset>
           <fieldset class="config-section" data-tab-panel="testing">
             <legend>Packet Injection</legend>
-            <p class="section-note">Inject APRS test packets into the local activity store without KISS, APRS-IS, or RF transmit.</p>
+            <p class="section-note">Add a test packet to the Activity page (marked "injected"). Nothing is transmitted or sent to APRS-IS.</p>
             <div class="field"><label for="inject-sample">Sample</label><select id="inject-sample"><option value="position">Position</option><option value="weather">Weather</option><option value="object">Object</option><option value="item">Item</option><option value="message">Message</option><option value="mic-e">Mic-E</option></select></div>
             <div class="field wide"><label for="inject-line">Raw APRS-IS Line</label><input id="inject-line" type="text" placeholder="CALL>APRS,WIDE1-1:>test"></div>
             <div class="button-row wide">
@@ -325,55 +331,119 @@
             <pre id="policy-output" class="output wide">No policy simulation run.</pre>
           </fieldset>
           <fieldset class="config-section" data-tab-panel="weather">
-            <legend>Weather</legend>
-            <p class="section-note">Weather station reporting and optional internet upload metadata. Only disabled storage is active today; the other source values reserve the planned ingest modes.</p>
-            <label class="check"><input id="cfg-weather-enabled" type="checkbox"> Enabled</label>
-            <div class="field"><label for="cfg-weather-source">Input Source</label><select id="cfg-weather-source"><option value="disabled">Disabled</option><option value="manual">Manual APRS Weather</option><option value="serial">Serial Weather Station</option><option value="tcp">TCP Weather Station</option><option value="udp">UDP Weather Station</option><option value="file">File Watch</option></select></div>
-            <div class="field"><label for="cfg-weather-type">Station Type</label><select id="cfg-weather-type"><option value="">Generic APRS WX</option><option value="peet-bros">Peet Bros</option><option value="davis-vantage">Davis Vantage</option><option value="ambient-weather">Ambient Weather</option><option value="wx3in1">WX3in1-style</option></select></div>
-            <div class="field"><label for="cfg-weather-interval">Interval Seconds</label><input id="cfg-weather-interval" type="number" min="30"></div>
-            <label class="check"><input id="cfg-wu-enabled" type="checkbox"> Weather Underground</label>
-            <div class="field"><label for="cfg-wu-station">WU Station</label><input id="cfg-wu-station" type="text"></div>
+            <legend>Weather from an online service</legend>
+            <p class="section-note wide">pyAPRS reads your weather station's latest readings from the service it already uploads to, then sends them from this node as a standard APRS weather report (weather symbol; wind, gust, temperature, rain, humidity, pressure). Kenwood radios show these in their weather display. Readings older than 30 minutes are never sent.</p>
+            <label class="check wide"><input id="cfg-weather-enabled" type="checkbox"> Report weather from this node</label>
+            <div class="field"><label for="cfg-weather-source">Weather service</label><select id="cfg-weather-source"><option value="disabled">None</option><option value="ambient">Ambient Weather</option><option value="wunderground">Weather Underground</option><option value="ecowitt">Ecowitt</option><option value="tempest">WeatherFlow Tempest</option><option value="weatherlink">Davis WeatherLink</option></select></div>
+            <div class="field"><label for="cfg-weather-interval">Check every (seconds, 300 or more)</label><input id="cfg-weather-interval" type="number" min="300"></div>
+            <p id="weather-source-help" class="section-note wide"></p>
+            <div class="field" data-wx-field="api_key"><label for="cfg-weather-api-key" id="cfg-weather-api-key-label">API key</label><input id="cfg-weather-api-key" type="password" autocomplete="off"></div>
+            <div class="field" data-wx-field="application_key"><label for="cfg-weather-app-key">Application key</label><input id="cfg-weather-app-key" type="password" autocomplete="off"></div>
+            <div class="field" data-wx-field="api_secret"><label for="cfg-weather-api-secret">API secret</label><input id="cfg-weather-api-secret" type="password" autocomplete="off"></div>
+            <div class="field" data-wx-field="station_id"><label for="cfg-weather-station-id">Station ID</label><input id="cfg-weather-station-id" type="text"></div>
+            <div class="field" data-wx-field="device_mac"><label for="cfg-weather-mac" id="cfg-weather-mac-label">Device MAC address</label><input id="cfg-weather-mac" type="text" placeholder="AA:BB:CC:DD:EE:FF"></div>
+            <label class="check"><input id="cfg-weather-send-rf" type="checkbox"> Transmit on RF (at most every 10 minutes)</label>
+            <label class="check"><input id="cfg-weather-send-is" type="checkbox"> Send to APRS-IS</label>
+            <div class="field"><label for="cfg-weather-path">RF path</label><input id="cfg-weather-path" type="text" placeholder="WIDE2-1"></div>
+            <div class="field"><label for="cfg-weather-comment">Comment after the weather data (optional)</label><input id="cfg-weather-comment" type="text" maxlength="40"></div>
+            <div class="button-row wide">
+              <button type="button" id="weather-check" class="secondary">Check service (no transmit)</button>
+              <button type="button" id="weather-send" class="secondary">Send weather report now</button>
+            </div>
+            <p class="section-note wide">Save first if you changed the service or keys. "Send weather report now" transmits right away so receiving stations get a real weather packet to test with.</p>
+            <pre id="weather-output" class="output wide">No weather check run.</pre>
+            <div class="field wide"><label for="weather-test-case">Kenwood RF test packet</label><select id="weather-test-case"><option value="complete">Complete dry weather (all fields)</option><option value="missing_rain">Unknown hourly and 24-hour rain</option></select></div>
+            <p class="section-note wide">Uses the node position and weather RF path. Preview or transmit a fixed example without contacting the weather service. Transmission uses the RF master switch and sends one packet over the configured radio link. On the TM-D710G, <b>&gt;P means beyond position limit</b>: check Menu 609 Position Limit (try OFF), that WEATHER is selected under TYPE, and the radio's own position in Menu 605 or GPS. For a received weather packet, open the station in LIST, press DETAIL, then the right arrow for its weather page; the radio does not automatically open that page. “MY WEATHER STATION” is the radio's local sensor screen.</p>
+            <div class="button-row wide">
+              <button type="button" id="weather-test-preview" class="secondary">Preview test packet</button>
+              <button type="button" id="weather-test-send" class="secondary">Transmit test packet on RF</button>
+            </div>
+            <pre id="weather-test-output" class="output wide">No test packet previewed.</pre>
+          </fieldset>
+          <fieldset class="config-section" data-tab-panel="telemetry">
+            <legend>Telemetry</legend>
+            <p class="section-note wide">Standard APRS telemetry from this node: 5 analog channels and 8 on/off bits, plus the channel names, units and scaling so aprs.fi and other tools graph them correctly. A status packet carries the pyAPRS version and uptime.</p>
+            <label class="check wide"><input id="cfg-telemetry-enabled" type="checkbox"> Send telemetry</label>
+            <div class="field"><label for="cfg-telemetry-interval">Send every (seconds, 600 or more)</label><input id="cfg-telemetry-interval" type="number" min="600"></div>
+            <div class="field"><label for="cfg-telemetry-path">RF path</label><input id="cfg-telemetry-path" type="text" placeholder="WIDE2-1"></div>
+            <label class="check"><input id="cfg-telemetry-send-rf" type="checkbox"> Transmit on RF</label>
+            <label class="check"><input id="cfg-telemetry-send-is" type="checkbox"> Send to APRS-IS</label>
+            <div class="field"><label for="cfg-telemetry-title">Telemetry title</label><input id="cfg-telemetry-title" type="text" maxlength="23"></div>
+            <label class="check"><input id="cfg-telemetry-status" type="checkbox"> Also send a status packet (version, uptime)</label>
+            <div class="wide">
+              <h4 class="table-title">Analog channels</h4>
+              <p class="section-note">"File input" reads a number from any file: a 1-wire sensor (<code>/sys/bus/w1/devices/28-*/w1_slave</code>), a voltage or current chip under <code>/sys/class/hwmon</code>, an ADC under <code>/sys/bus/iio</code>, or a file your own script writes. <em>Multiply</em> converts the reading (e.g. 0.001 for millivolts to volts). Each channel is sent as a whole number from 0 to 255: the value sent is (reading − <em>offset</em>) ÷ <em>step</em>, so pick a step that keeps your normal range under 255.</p>
+              <div class="table-wrap"><table class="channel-table">
+                <thead><tr><th>#</th><th>Source</th><th>File path</th><th>Name</th><th>Unit</th><th>Multiply</th><th>Step</th><th>Offset</th><th>Now</th></tr></thead>
+                <tbody>
+                  <tr data-analog="0"><td>A1</td><td><select id="tm-a1-source" class="tm-analog-source"></select></td><td><input id="tm-a1-path" type="text" placeholder="/sys/..."></td><td><input id="tm-a1-name" type="text" maxlength="7"></td><td><input id="tm-a1-unit" type="text" maxlength="8"></td><td><input id="tm-a1-multiply" type="number" step="any"></td><td><input id="tm-a1-scale" type="number" step="any"></td><td><input id="tm-a1-offset" type="number" step="any"></td><td id="tm-a1-now">-</td></tr>
+                  <tr data-analog="1"><td>A2</td><td><select id="tm-a2-source" class="tm-analog-source"></select></td><td><input id="tm-a2-path" type="text" placeholder="/sys/..."></td><td><input id="tm-a2-name" type="text" maxlength="7"></td><td><input id="tm-a2-unit" type="text" maxlength="8"></td><td><input id="tm-a2-multiply" type="number" step="any"></td><td><input id="tm-a2-scale" type="number" step="any"></td><td><input id="tm-a2-offset" type="number" step="any"></td><td id="tm-a2-now">-</td></tr>
+                  <tr data-analog="2"><td>A3</td><td><select id="tm-a3-source" class="tm-analog-source"></select></td><td><input id="tm-a3-path" type="text" placeholder="/sys/..."></td><td><input id="tm-a3-name" type="text" maxlength="6"></td><td><input id="tm-a3-unit" type="text" maxlength="8"></td><td><input id="tm-a3-multiply" type="number" step="any"></td><td><input id="tm-a3-scale" type="number" step="any"></td><td><input id="tm-a3-offset" type="number" step="any"></td><td id="tm-a3-now">-</td></tr>
+                  <tr data-analog="3"><td>A4</td><td><select id="tm-a4-source" class="tm-analog-source"></select></td><td><input id="tm-a4-path" type="text" placeholder="/sys/..."></td><td><input id="tm-a4-name" type="text" maxlength="6"></td><td><input id="tm-a4-unit" type="text" maxlength="8"></td><td><input id="tm-a4-multiply" type="number" step="any"></td><td><input id="tm-a4-scale" type="number" step="any"></td><td><input id="tm-a4-offset" type="number" step="any"></td><td id="tm-a4-now">-</td></tr>
+                  <tr data-analog="4"><td>A5</td><td><select id="tm-a5-source" class="tm-analog-source"></select></td><td><input id="tm-a5-path" type="text" placeholder="/sys/..."></td><td><input id="tm-a5-name" type="text" maxlength="5"></td><td><input id="tm-a5-unit" type="text" maxlength="8"></td><td><input id="tm-a5-multiply" type="number" step="any"></td><td><input id="tm-a5-scale" type="number" step="any"></td><td><input id="tm-a5-offset" type="number" step="any"></td><td id="tm-a5-now">-</td></tr>
+                </tbody>
+              </table></div>
+              <h4 class="table-title">On/off bits</h4>
+              <p class="section-note">A file input is "on" when its number is above the threshold (e.g. a GPIO or door switch reading 1). The APRS spec limits names by position, from 6 characters for B1 down to 3 for B6-B8.</p>
+              <div class="table-wrap"><table class="channel-table">
+                <thead><tr><th>#</th><th>Source</th><th>File path</th><th>Name</th><th>Threshold</th><th>Now</th></tr></thead>
+                <tbody>
+                  <tr data-bit="0"><td>B1</td><td><select id="tm-b1-source" class="tm-bit-source"></select></td><td><input id="tm-b1-path" type="text" placeholder="/sys/..."></td><td><input id="tm-b1-name" type="text" maxlength="6"></td><td><input id="tm-b1-threshold" type="number" step="any"></td><td id="tm-b1-now">-</td></tr>
+                  <tr data-bit="1"><td>B2</td><td><select id="tm-b2-source" class="tm-bit-source"></select></td><td><input id="tm-b2-path" type="text" placeholder="/sys/..."></td><td><input id="tm-b2-name" type="text" maxlength="5"></td><td><input id="tm-b2-threshold" type="number" step="any"></td><td id="tm-b2-now">-</td></tr>
+                  <tr data-bit="2"><td>B3</td><td><select id="tm-b3-source" class="tm-bit-source"></select></td><td><input id="tm-b3-path" type="text" placeholder="/sys/..."></td><td><input id="tm-b3-name" type="text" maxlength="4"></td><td><input id="tm-b3-threshold" type="number" step="any"></td><td id="tm-b3-now">-</td></tr>
+                  <tr data-bit="3"><td>B4</td><td><select id="tm-b4-source" class="tm-bit-source"></select></td><td><input id="tm-b4-path" type="text" placeholder="/sys/..."></td><td><input id="tm-b4-name" type="text" maxlength="4"></td><td><input id="tm-b4-threshold" type="number" step="any"></td><td id="tm-b4-now">-</td></tr>
+                  <tr data-bit="4"><td>B5</td><td><select id="tm-b5-source" class="tm-bit-source"></select></td><td><input id="tm-b5-path" type="text" placeholder="/sys/..."></td><td><input id="tm-b5-name" type="text" maxlength="4"></td><td><input id="tm-b5-threshold" type="number" step="any"></td><td id="tm-b5-now">-</td></tr>
+                  <tr data-bit="5"><td>B6</td><td><select id="tm-b6-source" class="tm-bit-source"></select></td><td><input id="tm-b6-path" type="text" placeholder="/sys/..."></td><td><input id="tm-b6-name" type="text" maxlength="3"></td><td><input id="tm-b6-threshold" type="number" step="any"></td><td id="tm-b6-now">-</td></tr>
+                  <tr data-bit="6"><td>B7</td><td><select id="tm-b7-source" class="tm-bit-source"></select></td><td><input id="tm-b7-path" type="text" placeholder="/sys/..."></td><td><input id="tm-b7-name" type="text" maxlength="3"></td><td><input id="tm-b7-threshold" type="number" step="any"></td><td id="tm-b7-now">-</td></tr>
+                  <tr data-bit="7"><td>B8</td><td><select id="tm-b8-source" class="tm-bit-source"></select></td><td><input id="tm-b8-path" type="text" placeholder="/sys/..."></td><td><input id="tm-b8-name" type="text" maxlength="3"></td><td><input id="tm-b8-threshold" type="number" step="any"></td><td id="tm-b8-now">-</td></tr>
+                </tbody>
+              </table></div>
+            </div>
+            <div class="button-row wide">
+              <button type="button" id="telemetry-preview" class="secondary">Show current values (no transmit)</button>
+              <button type="button" id="telemetry-send" class="secondary">Send telemetry now</button>
+            </div>
+            <pre id="telemetry-output" class="output wide">No telemetry preview yet.</pre>
           </fieldset>
           <fieldset class="config-section" data-tab-panel="runtime">
-            <legend>Telemetry and Remote Access</legend>
-            <p class="section-note">Operational counters and optional monitor outputs for local tools.</p>
-            <label class="check"><input id="cfg-telemetry-enabled" type="checkbox"> Telemetry Enabled</label>
-            <div class="field"><label for="cfg-telemetry-interval">Telemetry Interval</label><input id="cfg-telemetry-interval" type="number" min="30"></div>
+            <legend>Remote Access</legend>
+            <p class="section-note">Optional monitor outputs for local tools.</p>
             <label class="check"><input id="cfg-remote-kiss" type="checkbox"> KISS TCP Output</label>
             <div class="field"><label for="cfg-remote-kiss-port">KISS TCP Output Port</label><input id="cfg-remote-kiss-port" type="number" min="1" max="65535"></div>
             <label class="check"><input id="cfg-remote-telnet" type="checkbox"> Telnet Monitor</label>
             <div class="field"><label for="cfg-remote-telnet-port">Telnet Monitor Port</label><input id="cfg-remote-telnet-port" type="number" min="1" max="65535"></div>
           </fieldset>
           </div>
-          <button type="submit" data-tab-panel="node rf aprs-is digi beacon weather runtime">Save Configuration</button>
+          <button type="submit" data-tab-panel="node rf aprs-is digi beacon weather telemetry runtime">Save Configuration</button>
         </form>
-        <p id="config-message" class="form-message" data-tab-panel="node rf aprs-is digi beacon weather runtime"></p>
+        <p id="config-message" class="form-message" data-tab-panel="node rf aprs-is digi beacon weather telemetry runtime"></p>
       </div>
     </article>
-    <article class="panel settings-panel" data-tab-panel="runtime">
-      <header><h2>SysOp Settings</h2></header>
+    <article class="panel settings-panel" data-tab-panel="sysops">
+      <header><h2>SysOps</h2></header>
       <div class="body">
         <section class="settings-block">
-          <h3>Credentials</h3>
+          <h3>SysOp accounts</h3>
+          <p class="section-note">Each SysOp signs in to this console with their own callsign and password. Adding a callsign that already exists resets its password.</p>
           <div class="table-wrap compact-table">
             <table>
-              <thead><tr><th>User</th><th>Action</th></tr></thead>
+              <thead><tr><th>Callsign</th><th></th></tr></thead>
               <tbody id="users-body">
                 <tr><td colspan="2">Loading users.</td></tr>
               </tbody>
             </table>
           </div>
           <form id="user-form" class="settings-form">
-            <label for="new-user">User</label>
-            <input id="new-user" name="new-user" type="text" autocomplete="username">
-            <label for="new-user-password">Password</label>
+            <label for="new-user">Callsign</label>
+            <input id="new-user" name="new-user" type="text" autocomplete="off" placeholder="N0CALL">
+            <label for="new-user-password">Password (8+ characters)</label>
             <input id="new-user-password" name="new-user-password" type="password" autocomplete="new-password">
-            <button type="submit">Add User</button>
+            <button type="submit">Add / Reset SysOp</button>
           </form>
           <p id="user-message" class="form-message"></p>
         </section>
         <section class="settings-block">
-          <h3>Change Current Password</h3>
+          <h3>Change your password</h3>
         <form id="password-form" class="settings-form">
           <label for="current-password">Current Password</label>
           <input id="current-password" name="current-password" type="password" autocomplete="current-password">
@@ -385,6 +455,11 @@
         </form>
         <p id="password-message" class="form-message"></p>
         </section>
+      </div>
+    </article>
+    <article class="panel settings-panel" data-tab-panel="runtime">
+      <header><h2>Service</h2></header>
+      <div class="body">
         <section class="settings-block">
           <h3>Runtime</h3>
           <p class="section-note">Restart the service after receiver settings change so APRS-IS and KISS loops reopen with the saved configuration.</p>
@@ -398,5 +473,6 @@
   </section>
 </main>
 <script src="/sysop.js"></script>
+<script src="/help.js"></script>
 </body>
 </html>

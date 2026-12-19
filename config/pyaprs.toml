@@ -1,6 +1,6 @@
 [node]
 call = "N0CALL-10"
-name = "pyAPRS APRS Node"
+name = "pyAPRS Node"
 locator = ""
 latitude = 0.0
 longitude = 0.0
@@ -47,9 +47,9 @@ enabled = false
 interval_seconds = 1800
 destination = "APRS"
 path = "WIDE1-1,WIDE2-1"
-text = ">pyAPRS APRS node"
-symbol_table = "/"
-symbol_code = ">"
+text = ">pyAPRS Node"
+symbol_table = "I"
+symbol_code = "&"
 include_position = true
 
 [weather]

@@ -1,6 +1,7 @@
 const tokenKey = "pyaprs_admin_token";
 let refreshTimer = null;
 let configLoaded = false;
+let currentUser = "";
 
 function setText(id, value) {
   const element = document.getElementById(id);
@@ -39,7 +40,10 @@ async function api(path, options = {}) {
   const response = await fetch(path, Object.assign({}, options, {headers}));
   const data = await response.json().catch(() => ({}));
   if (response.status === 401 && path !== "/api/admin/login") {
-    showLogin("Session expired. Log in again.");
+    showLogin("You were signed out (pyAPRS restarted or the session expired). Log in again.");
+    const error = new Error("signed out");
+    error.signedOut = true;
+    throw error;
   }
   if (!response.ok) throw new Error(data.error || response.statusText);
   return data;
@@ -54,11 +58,58 @@ function showLogin(message = "") {
   document.getElementById("dashboard").classList.add("hidden");
   document.getElementById("login").classList.remove("hidden");
   setText("login-error", message);
+  lastStatus = null;
+  updateStatusLine();
+}
+
+let appVersion = "";
+let lastStatus = null;
+let serviceError = "";
+
+function updateStatusLine() {
+  const el = document.getElementById("who");
+  const signedIn = !document.getElementById("dashboard").classList.contains("hidden");
+  document.getElementById("reload").classList.toggle("hidden", !signedIn);
+  document.getElementById("logout").classList.toggle("hidden", !signedIn);
+  if (serviceError) {
+    el.textContent = `pyAPRS is not responding: ${serviceError}`;
+    el.classList.add("warn");
+    return;
+  }
+  if (!signedIn || !lastStatus) {
+    el.textContent = "Awaiting System Operator login.";
+    el.classList.remove("warn");
+    return;
+  }
+  const radio = lastStatus.aprs.receive === "connected" ? "radio connected" : `radio ${lastStatus.aprs.receive}`;
+  const is = lastStatus.aprs.aprs_is === "connected" ? "APRS-IS connected" : `APRS-IS ${lastStatus.aprs.aprs_is}`;
+  const who = currentUser ? `Signed in as ${currentUser} · ` : "";
+  el.textContent = `${who}${radio} · ${is}${appVersion ? ` · v${appVersion}` : ""}`;
+  const problem = lastStatus.aprs.receive === "enabled" || lastStatus.aprs.aprs_is === "enabled";
+  el.classList.toggle("warn", problem);
+}
+
+// Sidebar cards are narrow: show a one-word state, full detail in the tooltip.
+function setLinkMetric(id, state) {
+  const el = document.getElementById(id);
+  const word = state === "connected" ? "online" : state === "disabled" ? "off" : "offline";
+  el.textContent = word;
+  el.className = `link-${word}`;
+  el.parentElement.title = `${el.parentElement.dataset.tip || ""} Now: ${state}.`.trim();
+}
+
+function healthError(error) {
+  if (error.signedOut) return;
+  serviceError = error.message;
+  updateStatusLine();
 }
 
 async function loadHealth() {
   const health = await api("/api/health");
-  setText("health", `Service online, version ${health.version}`);
+  appVersion = health.version || "";
+  serviceError = "";
+  setText("side-version", appVersion ? `pyAPRS ${appVersion}` : "-");
+  updateStatusLine();
 }
 
 async function loadStatus() {
@@ -82,10 +133,17 @@ async function loadStatus() {
   setText("aprs-error", status.aprs.receiver.last_error || "-");
   setText("side-packets", String(status.aprs.heard.packets));
   setText("side-stations", String(status.aprs.heard.stations));
-  setText("side-aprs-is", status.aprs.aprs_is);
+  setLinkMetric("side-aprs-is", status.aprs.aprs_is);
+  setLinkMetric("side-radio", status.aprs.receive);
+  lastStatus = status;
+  serviceError = "";
+  updateStatusLine();
   renderDiagnostics(status);
   await loadStations();
-  if (!configLoaded) await loadConfig();
+  if (!configLoaded) {
+    await loadTelemetryCatalog().catch(() => {});
+    await loadConfig();
+  }
   await loadUsers();
   scheduleRefresh();
 }
@@ -138,9 +196,10 @@ function renderSubsystems(subsystems) {
     "diag-weather-state",
     weather.enabled ? `${weather.runtime || "configured"}` : "disabled"
   );
-  setText("diag-weather-source", weather.source || "disabled");
-  setText("diag-weather-type", weather.station_type || "generic");
-  setText("diag-wu-state", weather.weather_underground_enabled ? "enabled" : "disabled");
+  setText("diag-weather-source", weather.provider || "none");
+  const obs = weather.observation;
+  setText("diag-weather-type", obs ? `${formatTime(obs.observed_at)} · ${obs.temperature_f ?? "-"}°F` : "-");
+  setText("diag-wu-state", weather.last_error || "none");
   setText(
     "diag-digi-state",
     digipeater.enabled
@@ -176,40 +235,8 @@ function formatTime(value) {
   return date.toLocaleString();
 }
 
-function renderStations(stations) {
-  const body = document.getElementById("stations-body");
-  body.replaceChildren();
-  if (!stations.length) {
-    const row = document.createElement("tr");
-    const cell = document.createElement("td");
-    cell.colSpan = 6;
-    cell.textContent = "No stations heard.";
-    row.appendChild(cell);
-    body.appendChild(row);
-    return;
-  }
-  for (const station of stations) {
-    const row = document.createElement("tr");
-    const values = [
-      station.call,
-      formatTime(station.last_heard),
-      String(station.packets),
-      station.category,
-      station.text || station.info,
-      (station.path || []).join(", "),
-    ];
-    for (const value of values) {
-      const cell = document.createElement("td");
-      cell.textContent = value || "-";
-      row.appendChild(cell);
-    }
-    body.appendChild(row);
-  }
-}
-
 async function loadStations() {
   const data = await api("/api/admin/stations");
-  renderStations(data.stations || []);
 }
 
 function setChecked(id, value) {
@@ -235,7 +262,7 @@ function getInt(id) {
 }
 
 function formatCoordinate(value) {
-  return Number.parseFloat(value).toFixed(5);
+  return Number.parseFloat(value).toFixed(6);
 }
 
 function radiusFromFilter(filter) {
@@ -268,6 +295,11 @@ async function loadConfig() {
   setValue("cfg-kiss-host", cfg.kiss.tcp_host);
   setValue("cfg-kiss-port", cfg.kiss.tcp_port);
   setValue("cfg-kiss-default-port", cfg.kiss.default_port);
+  setValue("cfg-kiss-txdelay", cfg.kiss.txdelay_ms || "");
+  setValue("cfg-kiss-txtail", cfg.kiss.txtail_ms || "");
+  setValue("cfg-kiss-persist", cfg.kiss.persist || "");
+  setValue("cfg-kiss-slottime", cfg.kiss.slottime_ms || "");
+  setValue("cfg-kiss-direwolf-conf", cfg.kiss.direwolf_conf || "");
   setChecked("cfg-aprs-is-enabled", cfg.aprs_is.enabled);
   setValue("cfg-aprs-is-server", cfg.aprs_is.server);
   setValue("cfg-aprs-is-port", cfg.aprs_is.port);
@@ -295,14 +327,8 @@ async function loadConfig() {
   setValue("cfg-beacon-symbol-table", cfg.beacon.symbol_table);
   setValue("cfg-beacon-symbol-code", cfg.beacon.symbol_code);
   setValue("cfg-beacon-text", cfg.beacon.text);
-  setChecked("cfg-weather-enabled", cfg.weather.enabled);
-  setValue("cfg-weather-source", cfg.weather.source);
-  setValue("cfg-weather-type", cfg.weather.station_type);
-  setValue("cfg-weather-interval", cfg.weather.interval_seconds);
-  setChecked("cfg-wu-enabled", cfg.weather.weather_underground_enabled);
-  setValue("cfg-wu-station", cfg.weather.weather_underground_station);
-  setChecked("cfg-telemetry-enabled", cfg.telemetry.enabled);
-  setValue("cfg-telemetry-interval", cfg.telemetry.interval_seconds);
+  fillWeatherConfig(cfg.weather);
+  fillTelemetryConfig(cfg.telemetry);
   setChecked("cfg-remote-kiss", cfg.remote.kiss_tcp_output_enabled);
   setValue("cfg-remote-kiss-port", cfg.remote.kiss_tcp_output_port);
   setChecked("cfg-remote-telnet", cfg.remote.telnet_monitor_enabled);
@@ -316,14 +342,19 @@ async function saveConfig(event) {
       call: getValue("cfg-node-call"),
       name: getValue("cfg-node-name"),
       locator: getValue("cfg-node-locator"),
-      latitude: Number.parseFloat(getValue("cfg-node-latitude")) || 0,
-      longitude: Number.parseFloat(getValue("cfg-node-longitude")) || 0,
+      latitude: Number((Number.parseFloat(getValue("cfg-node-latitude")) || 0).toFixed(6)),
+      longitude: Number((Number.parseFloat(getValue("cfg-node-longitude")) || 0).toFixed(6)),
     },
     kiss: {
       transport: getValue("cfg-kiss-transport"),
       tcp_host: getValue("cfg-kiss-host"),
       tcp_port: getInt("cfg-kiss-port"),
       default_port: getInt("cfg-kiss-default-port"),
+      txdelay_ms: getInt("cfg-kiss-txdelay") || 0,
+      txtail_ms: getInt("cfg-kiss-txtail") || 0,
+      persist: getInt("cfg-kiss-persist") || 0,
+      slottime_ms: getInt("cfg-kiss-slottime") || 0,
+      direwolf_conf: getValue("cfg-kiss-direwolf-conf").trim(),
     },
     safety: {
       rf_transmit_enabled: getChecked("cfg-safety-rf-transmit"),
@@ -360,18 +391,8 @@ async function saveConfig(event) {
       symbol_code: getValue("cfg-beacon-symbol-code"),
       text: getValue("cfg-beacon-text"),
     },
-    weather: {
-      enabled: getChecked("cfg-weather-enabled"),
-      source: getValue("cfg-weather-source"),
-      station_type: getValue("cfg-weather-type"),
-      interval_seconds: getInt("cfg-weather-interval"),
-      weather_underground_enabled: getChecked("cfg-wu-enabled"),
-      weather_underground_station: getValue("cfg-wu-station"),
-    },
-    telemetry: {
-      enabled: getChecked("cfg-telemetry-enabled"),
-      interval_seconds: getInt("cfg-telemetry-interval"),
-    },
+    weather: collectWeatherConfig(),
+    telemetry: collectTelemetryConfig(),
     remote: {
       kiss_tcp_output_enabled: getChecked("cfg-remote-kiss"),
       kiss_tcp_output_port: getInt("cfg-remote-kiss-port"),
@@ -536,6 +557,253 @@ async function sendBeacon() {
   }
 }
 
+// ---------------------------------------------------------------- weather
+const WX_SOURCES = {
+  ambient: {
+    fields: {api_key: "API key", application_key: "Application key", device_mac: "Device MAC (only if you have more than one station)"},
+    help: "From ambientweather.net → Account → API Keys: create an API key, and an Application key (same page).",
+  },
+  wunderground: {
+    fields: {station_id: "Station ID (e.g. KPAPITTS123)", api_key: "API key"},
+    help: "Weather Underground gives station owners a free API key: wunderground.com → My Profile → API Keys.",
+  },
+  ecowitt: {
+    fields: {api_key: "API key", application_key: "Application key", device_mac: "Device MAC address"},
+    help: "From ecowitt.net → User Profile → Private Center: create an Application key and an API key. The MAC is on the device page.",
+  },
+  tempest: {
+    fields: {station_id: "Station ID", api_key: "Personal access token"},
+    help: "From tempestwx.com → Settings → Data Authorizations → Create Token. The station ID is in the station's URL.",
+  },
+  weatherlink: {
+    fields: {station_id: "Station ID", api_key: "API key (v2)", api_secret: "API secret"},
+    help: "From weatherlink.com → Account → Generate v2 Key (gives a key and a secret). Station ID: leave this blank and click Check service to list your stations, or use the ID from the WeatherLink API.",
+  },
+};
+const WX_SECRET_INPUTS = {api_key: "cfg-weather-api-key", application_key: "cfg-weather-app-key", api_secret: "cfg-weather-api-secret"};
+let weatherSecretsSet = {};
+
+function updateWeatherFields() {
+  const source = WX_SOURCES[getValue("cfg-weather-source")];
+  document.querySelectorAll("[data-wx-field]").forEach((field) => {
+    const key = field.dataset.wxField;
+    const label = source && source.fields[key];
+    field.classList.toggle("hidden", !label);
+    if (label) field.querySelector("label").textContent = label;
+  });
+  setText("weather-source-help", source ? source.help : "Choose the service your weather station uploads to.");
+  for (const [key, id] of Object.entries(WX_SECRET_INPUTS)) {
+    const input = document.getElementById(id);
+    if (input) input.placeholder = weatherSecretsSet[key] ? "saved (leave blank to keep)" : "";
+  }
+}
+
+function fillWeatherConfig(wx) {
+  setChecked("cfg-weather-enabled", wx.enabled);
+  setValue("cfg-weather-source", wx.source in WX_SOURCES ? wx.source : "disabled");
+  setValue("cfg-weather-interval", wx.interval_seconds);
+  setValue("cfg-weather-station-id", wx.station_id);
+  setValue("cfg-weather-mac", wx.device_mac);
+  setChecked("cfg-weather-send-rf", wx.send_rf);
+  setChecked("cfg-weather-send-is", wx.send_aprs_is);
+  setValue("cfg-weather-path", wx.path);
+  setValue("cfg-weather-comment", wx.comment);
+  weatherSecretsSet = {api_key: wx.api_key_set, application_key: wx.application_key_set, api_secret: wx.api_secret_set};
+  for (const id of Object.values(WX_SECRET_INPUTS)) setValue(id, "");
+  updateWeatherFields();
+}
+
+function collectWeatherConfig() {
+  return {
+    enabled: getChecked("cfg-weather-enabled"),
+    source: getValue("cfg-weather-source"),
+    interval_seconds: getInt("cfg-weather-interval"),
+    api_key: getValue("cfg-weather-api-key"),
+    application_key: getValue("cfg-weather-app-key"),
+    api_secret: getValue("cfg-weather-api-secret"),
+    station_id: getValue("cfg-weather-station-id"),
+    device_mac: getValue("cfg-weather-mac"),
+    send_rf: getChecked("cfg-weather-send-rf"),
+    send_aprs_is: getChecked("cfg-weather-send-is"),
+    path: getValue("cfg-weather-path"),
+    comment: getValue("cfg-weather-comment"),
+  };
+}
+
+function describeObservation(obs) {
+  if (!obs) return "";
+  const parts = [
+    ["Observed", formatTime(obs.observed_at)],
+    ["Temperature", obs.temperature_f == null ? null : `${obs.temperature_f.toFixed(1)} °F`],
+    ["Humidity", obs.humidity == null ? null : `${Math.round(obs.humidity)} %`],
+    ["Wind", obs.wind_speed_mph == null ? null : `${Math.round(obs.wind_direction ?? 0)}° at ${obs.wind_speed_mph.toFixed(1)} mph, gust ${obs.wind_gust_mph == null ? "-" : obs.wind_gust_mph.toFixed(1)} mph`],
+    ["Pressure", obs.pressure_mb == null ? null : `${obs.pressure_mb.toFixed(1)} mb`],
+    ["Rain", `last hour ${obs.rain_1h_in ?? "-"} in · 24 h ${obs.rain_24h_in ?? "-"} in · since midnight ${obs.rain_midnight_in ?? "-"} in`],
+    ["Solar", obs.solar_wm2 == null ? null : `${Math.round(obs.solar_wm2)} W/m²`],
+  ];
+  return parts.filter(([, v]) => v != null).map(([k, v]) => `${k.padEnd(12)} ${v}`).join("\n");
+}
+
+async function weatherAction(kind) {
+  setText("weather-output", kind === "check" ? "Contacting the weather service..." : "Sending weather report...");
+  try {
+    const result = await api(`/api/admin/weather/${kind}`, {method: "POST", headers: {"content-type": "application/json"}, body: "{}"});
+    const lines = [];
+    if (kind === "check") {
+      lines.push(`OK - reading is ${Math.round(result.age_seconds / 60)} min old`, "", describeObservation(result.observation), "", "APRS weather report:", result.preview);
+    } else {
+      lines.push(`Sent via ${result.sent.join(" and ")}`);
+      if (result.sent.includes("rf")) lines.push("RF packet:", result.rf_info || result.info || "");
+      if (result.sent.includes("aprs-is")) lines.push("APRS-IS packet:", result.aprs_is_info || result.info || "");
+    }
+    setText("weather-output", lines.join("\n"));
+  } catch (error) {
+    setText("weather-output", `Not sent: ${error.message}`);
+  }
+}
+
+async function weatherTestAction(kind) {
+  setText("weather-test-output", kind === "preview" ? "Building test packet..." : "Transmitting test packet...");
+  try {
+    const result = await api(`/api/admin/weather/test/${kind}`, {
+      method: "POST", headers: {"content-type": "application/json"},
+      body: JSON.stringify({case: getValue("weather-test-case")}),
+    });
+    const packet = result.packet;
+    const path = packet.path.length ? `,${packet.path.join(",")}` : "";
+    setText("weather-test-output", `${kind === "send" ? "Sent on RF" : "Preview only"}\n${packet.source}>${packet.destination}${path}:${packet.info}`);
+  } catch (error) {
+    setText("weather-test-output", `Not sent: ${error.message}`);
+  }
+}
+
+// ---------------------------------------------------------------- telemetry
+let telemetryCatalog = null;
+
+async function loadTelemetryCatalog() {
+  if (telemetryCatalog) return;
+  telemetryCatalog = await api("/api/admin/telemetry/catalog");
+  const fill = (select, items) => {
+    select.replaceChildren();
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = "Not used";
+    select.appendChild(none);
+    for (const item of items) {
+      const option = document.createElement("option");
+      option.value = item.key;
+      option.textContent = item.label;
+      select.appendChild(option);
+    }
+    const file = document.createElement("option");
+    file.value = "file";
+    file.textContent = "File input (sensor, ADC, GPIO, script)";
+    select.appendChild(file);
+  };
+  document.querySelectorAll(".tm-analog-source").forEach((select) => fill(select, telemetryCatalog.analog));
+  document.querySelectorAll(".tm-bit-source").forEach((select) => fill(select, telemetryCatalog.bits));
+}
+
+function fillTelemetryConfig(tm) {
+  setChecked("cfg-telemetry-enabled", tm.enabled);
+  setValue("cfg-telemetry-interval", tm.interval_seconds);
+  setValue("cfg-telemetry-path", tm.path);
+  setChecked("cfg-telemetry-send-rf", tm.send_rf);
+  setChecked("cfg-telemetry-send-is", tm.send_aprs_is);
+  setValue("cfg-telemetry-title", tm.title);
+  setChecked("cfg-telemetry-status", tm.send_status);
+  const channels = tm.effective_channels || {analog: [], bits: []};
+  channels.analog.forEach((ch, i) => {
+    const n = i + 1;
+    setValue(`tm-a${n}-source`, ch.source);
+    setValue(`tm-a${n}-path`, ch.path);
+    setValue(`tm-a${n}-name`, ch.name);
+    setValue(`tm-a${n}-unit`, ch.unit);
+    setValue(`tm-a${n}-multiply`, ch.multiply);
+    setValue(`tm-a${n}-scale`, ch.scale);
+    setValue(`tm-a${n}-offset`, ch.offset);
+  });
+  channels.bits.forEach((bit, i) => {
+    const n = i + 1;
+    setValue(`tm-b${n}-source`, bit.source);
+    setValue(`tm-b${n}-path`, bit.path);
+    setValue(`tm-b${n}-name`, bit.name);
+    setValue(`tm-b${n}-threshold`, bit.threshold);
+  });
+  updateTelemetryRows();
+}
+
+function updateTelemetryRows() {
+  document.querySelectorAll("tr[data-analog], tr[data-bit]").forEach((row) => {
+    const source = row.querySelector("select").value;
+    const path = row.querySelector('input[id$="-path"]');
+    path.disabled = source !== "file";
+    row.querySelectorAll("input").forEach((input) => {
+      if (input !== path) input.disabled = !source;
+    });
+  });
+}
+
+function collectTelemetryConfig() {
+  const num = (id, fallback) => {
+    const value = Number.parseFloat(getValue(id));
+    return Number.isFinite(value) ? value : fallback;
+  };
+  const analog = [];
+  for (let n = 1; n <= 5; n += 1) {
+    analog.push({
+      source: getValue(`tm-a${n}-source`),
+      path: getValue(`tm-a${n}-path`),
+      name: getValue(`tm-a${n}-name`),
+      unit: getValue(`tm-a${n}-unit`),
+      multiply: num(`tm-a${n}-multiply`, 1),
+      scale: num(`tm-a${n}-scale`, 1),
+      offset: num(`tm-a${n}-offset`, 0),
+    });
+  }
+  const bits = [];
+  for (let n = 1; n <= 8; n += 1) {
+    bits.push({
+      source: getValue(`tm-b${n}-source`),
+      path: getValue(`tm-b${n}-path`),
+      name: getValue(`tm-b${n}-name`),
+      threshold: num(`tm-b${n}-threshold`, 0),
+    });
+  }
+  return {
+    enabled: getChecked("cfg-telemetry-enabled"),
+    interval_seconds: getInt("cfg-telemetry-interval"),
+    path: getValue("cfg-telemetry-path"),
+    send_rf: getChecked("cfg-telemetry-send-rf"),
+    send_aprs_is: getChecked("cfg-telemetry-send-is"),
+    title: getValue("cfg-telemetry-title"),
+    send_status: getChecked("cfg-telemetry-status"),
+    channels: JSON.stringify({analog, bits}),
+  };
+}
+
+function formatChannelValue(value) {
+  if (value == null) return "n/a";
+  if (typeof value === "boolean") return value ? "on" : "off";
+  if (Number.isInteger(value) || Math.abs(value) >= 100) return value.toFixed(0);
+  return value.toFixed(2);
+}
+
+async function telemetryAction(kind) {
+  setText("telemetry-output", kind === "preview" ? "Reading values..." : "Sending telemetry...");
+  try {
+    const result = await api(`/api/admin/telemetry/${kind}`, {method: "POST", headers: {"content-type": "application/json"}, body: "{}"});
+    if (result.analog) {
+      result.analog.forEach((ch, i) => setText(`tm-a${i + 1}-now`, ch.source ? `${formatChannelValue(ch.value)} (${ch.count})` : "-"));
+      result.bits.forEach((bit, i) => setText(`tm-b${i + 1}-now`, bit.source ? formatChannelValue(bit.state) : "-"));
+    }
+    const header = kind === "preview" ? "Packets that would be sent (saved settings):" : `Sent via ${result.sent.join(" and ")}${result.error ? ` (${result.error})` : ""}`;
+    setText("telemetry-output", [header, ...(result.packets || [])].join("\n"));
+  } catch (error) {
+    setText("telemetry-output", `Not sent: ${error.message}`);
+  }
+}
+
 async function injectPacket(payload) {
   try {
     const result = await api("/api/admin/inject", {
@@ -618,6 +886,7 @@ async function applyMicroNodeProfile() {
   }
 }
 
+
 function renderUsers(users) {
   const body = document.getElementById("users-body");
   body.replaceChildren();
@@ -633,14 +902,19 @@ function renderUsers(users) {
   for (const user of users) {
     const row = document.createElement("tr");
     const name = document.createElement("td");
-    name.textContent = user.username;
+    const you = user.username === currentUser;
+    name.textContent = you ? `${user.username} (you)` : user.username;
     const action = document.createElement("td");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "secondary small";
-    button.textContent = "Delete";
-    button.addEventListener("click", () => deleteUser(user.username));
-    action.appendChild(button);
+    if (!you) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "secondary small";
+      button.textContent = "Remove";
+      button.addEventListener("click", () => {
+        if (window.confirm(`Remove SysOp ${user.username}?`)) deleteUser(user.username);
+      });
+      action.appendChild(button);
+    }
     row.appendChild(name);
     row.appendChild(action);
     body.appendChild(row);
@@ -649,6 +923,8 @@ function renderUsers(users) {
 
 async function loadUsers() {
   const data = await api("/api/admin/users");
+  currentUser = data.current_user || "";
+  updateStatusLine();
   renderUsers(data.users || []);
 }
 
@@ -665,7 +941,7 @@ async function addUser(event) {
     setValue("new-user", "");
     setValue("new-user-password", "");
     renderUsers(data.users || []);
-    setText("user-message", "User saved");
+    setText("user-message", `SysOp ${username.toUpperCase()} saved`);
   } catch (error) {
     setText("user-message", error.message);
   }
@@ -677,7 +953,7 @@ async function deleteUser(username) {
       method: "DELETE",
     });
     renderUsers(data.users || []);
-    setText("user-message", "User deleted");
+    setText("user-message", `SysOp ${username} removed`);
   } catch (error) {
     setText("user-message", error.message);
   }
@@ -697,7 +973,7 @@ function scheduleRefresh() {
   if (refreshTimer) return;
   refreshTimer = window.setInterval(() => {
     if (!localStorage.getItem(tokenKey)) return;
-    loadStatus().catch((error) => setText("health", error.message));
+    loadStatus().catch(healthError);
   }, 5000);
 }
 
@@ -760,6 +1036,14 @@ document.getElementById("grid-from-latlon").addEventListener("click", calculateG
 document.getElementById("latlon-from-grid").addEventListener("click", useGridCenter);
 document.getElementById("beacon-preview").addEventListener("click", previewBeacon);
 document.getElementById("beacon-send").addEventListener("click", sendBeacon);
+document.getElementById("cfg-weather-source").addEventListener("change", updateWeatherFields);
+document.getElementById("weather-check").addEventListener("click", () => weatherAction("check"));
+document.getElementById("weather-send").addEventListener("click", () => weatherAction("send"));
+document.getElementById("weather-test-preview").addEventListener("click", () => weatherTestAction("preview"));
+document.getElementById("weather-test-send").addEventListener("click", () => weatherTestAction("send"));
+document.getElementById("telemetry-preview").addEventListener("click", () => telemetryAction("preview"));
+document.getElementById("telemetry-send").addEventListener("click", () => telemetryAction("send"));
+document.querySelectorAll(".tm-analog-source, .tm-bit-source").forEach((select) => select.addEventListener("change", updateTelemetryRows));
 document.getElementById("inject-sample-button").addEventListener("click", injectSample);
 document.getElementById("inject-line-button").addEventListener("click", injectLine);
 document.getElementById("inspect-sample-button").addEventListener("click", inspectSample);
@@ -776,13 +1060,209 @@ document.querySelectorAll("[data-tab-target]").forEach((button) => {
   });
 });
 window.addEventListener("hashchange", () => showTab((window.location.hash || "#node").slice(1) || "node"));
+document.getElementById("reload").addEventListener("click", () => {
+  configLoaded = false;
+  loadStatus().catch(healthError);
+});
 document.getElementById("logout").addEventListener("click", () => {
   api("/api/admin/logout", {method: "POST"}).catch(() => {});
   showLogin("");
 });
 
-loadHealth().catch((error) => setText("health", error.message));
+
+// Tooltips (same approach as the pyCluster System Operator Console)
+const TIPS = {
+  "cfg-kiss-txdelay": "How long Dire Wolf keys the radio before sending data, in milliseconds (sent as KISS TXDELAY each time pyAPRS connects). Radios such as the SA818 need several hundred ms before audio passes. Leave blank to use direwolf.conf.",
+  "cfg-kiss-txtail": "How long the radio stays keyed after the data, in milliseconds (KISS TXTAIL). Blank uses direwolf.conf.",
+  "cfg-kiss-persist": "Chance (1-255, out of 256) of transmitting when the channel is clear, before waiting another slot (KISS PERSIST). Dire Wolf's default is 63. Blank uses direwolf.conf.",
+  "cfg-kiss-slottime": "How long to wait between channel checks when PERSIST says wait, in milliseconds (KISS SLOTTIME). Blank uses direwolf.conf.",
+  "cfg-kiss-direwolf-conf": "Full path to Dire Wolf's config file. pyAPRS only reads it, to show its settings and warn about conflicts (duplicate beacons, digipeating or iGate, wrong KISS port).",
+  "callsign": "Your System Operator callsign (an account from the SysOps tab).",
+  "password": "Your console password.",
+  "cfg-node-call": "This node's callsign with SSID, e.g. AI3I-10 (-10 is customary for iGates).",
+  "cfg-node-name": "A name for this node, shown in the console.",
+  "cfg-node-latitude": "Node latitude in decimal degrees (north positive), up to 6 decimals.",
+  "cfg-node-longitude": "Node longitude in decimal degrees (west negative), up to 6 decimals.",
+  "cfg-node-locator": "Maidenhead grid square, e.g. FN00fs.",
+  "grid-from-latlon": "Fill in the grid square from the latitude and longitude.",
+  "latlon-from-grid": "Fill in latitude and longitude from the center of the grid square.",
+  "cfg-safety-rf-transmit": "Master transmit switch. Off blocks beacons, digipeating, weather, telemetry and message gating on RF.",
+  "cfg-kiss-transport": "How pyAPRS reaches the radio: Dire Wolf over KISS TCP, or disabled (receive nothing from RF).",
+  "cfg-kiss-host": "Dire Wolf's address, usually 127.0.0.1.",
+  "cfg-kiss-port": "Dire Wolf's KISS TCP port, usually 8001.",
+  "cfg-kiss-default-port": "KISS channel for transmitting (0 unless Dire Wolf runs more than one radio channel).",
+  "kiss-test": "Check that Dire Wolf's KISS port answers.",
+  "cfg-aprs-is-enabled": "Connect to an APRS-IS server.",
+  "cfg-aprs-is-server": "APRS-IS server; rotate.aprs2.net picks a nearby one.",
+  "cfg-aprs-is-port": "Server port: 14580 accepts your download filter.",
+  "cfg-aprs-is-passcode": "APRS-IS passcode for the node callsign (needed to upload). Use Generate.",
+  "cfg-aprs-is-radius": "How far around the node to download packets, in km.",
+  "cfg-aprs-is-filter": "APRS-IS server-side filter, e.g. r/lat/lon/km.",
+  "cfg-aprs-is-rf-to-is": "Upload packets heard on RF to APRS-IS (receive-only iGate).",
+  "cfg-aprs-is-messages": "Transmit APRS-IS messages on RF to stations recently heard locally.",
+  "cfg-aprs-is-window": "A station counts as local if heard on RF within this many minutes.",
+  "cfg-aprs-is-max-hops": "A station counts as local only if heard within this many digipeater hops.",
+  "cfg-aprs-is-non-messages": "Not implemented yet: gating position and other non-message traffic to RF.",
+  "aprs-is-passcode": "Generate the APRS-IS passcode for the node callsign.",
+  "aprs-is-filter": "Build the radius filter from the node position and radius.",
+  "aprs-is-test": "Try logging in to the APRS-IS server with these settings.",
+  "aprs-is-receive-only": "One-click setup: connect, download around the node, upload RF to APRS-IS, gate nothing back.",
+  "cfg-digi-enabled": "Act as a digipeater (needs transmit on, and WIDE1-1 or WIDEn-N below).",
+  "cfg-digi-alias": "Extra alias this node digipeats for, besides its own callsign.",
+  "cfg-digi-wide1": "Fill-in digipeater: repeat packets with WIDE1-1 in the path.",
+  "cfg-digi-widen": "Wide-area digipeater: repeat WIDEn-N paths. Only for high, well-placed sites.",
+  "cfg-digi-max-hops": "Largest WIDEn-N this node will repeat.",
+  "cfg-digi-anti-flood": "Don't repeat the same packet again within this many seconds.",
+  "cfg-digi-allow": "Only digipeat these callsigns (comma-separated). Blank = everyone.",
+  "cfg-digi-deny": "Never digipeat these callsigns (comma-separated).",
+  "cfg-beacon-enabled": "Send this node's beacon on a schedule.",
+  "cfg-beacon-position": "Include the node position, so it shows on maps.",
+  "cfg-beacon-interval": "Seconds between beacons (1800 = 30 minutes is typical for fixed stations).",
+  "cfg-beacon-destination": "AX.25 destination (APRS is fine).",
+  "cfg-beacon-path": "Digipeater path, e.g. WIDE1-1,WIDE2-1. Blank for direct only.",
+  "cfg-beacon-symbol-table": "Symbol table: / primary, \\ alternate, or an overlay character.",
+  "cfg-beacon-symbol-code": "Map symbol, e.g. & gateway, # digipeater, - house.",
+  "cfg-beacon-text": "Comment text sent with the beacon.",
+  "beacon-preview": "Show the exact beacon packet without sending it.",
+  "beacon-send": "Send the beacon once now.",
+  "inject-sample": "Pick a sample packet type.",
+  "inject-line": "A raw APRS-IS line to add, e.g. CALL>APRS,WIDE1-1:>test",
+  "inject-sample-button": "Add the sample to the Activity page (marked injected; nothing is sent).",
+  "inject-line-button": "Add the raw line to the Activity page (marked injected; nothing is sent).",
+  "inspect-sample": "Pick a sample packet type to decode.",
+  "inspect-line": "An APRS-IS line to decode.",
+  "inspect-ax25": "Raw AX.25 frame bytes in hex to decode.",
+  "inspect-sample-button": "Decode the sample packet.",
+  "inspect-line-button": "Decode the APRS-IS line.",
+  "inspect-ax25-button": "Decode the AX.25 hex frame.",
+  "policy-sample": "Pick a sample packet type.",
+  "policy-line": "An APRS-IS line to test against the digipeater and iGate rules.",
+  "policy-sample-button": "Show what the digipeater and iGate would do with the sample.",
+  "policy-line-button": "Show what the digipeater and iGate would do with this line.",
+  "cfg-weather-enabled": "Poll the weather service and send weather reports from this node.",
+  "cfg-weather-source": "The online service your weather station already uploads to.",
+  "cfg-weather-interval": "How often to check the service, in seconds (300 or more). RF reports go out at most every 10 minutes.",
+  "cfg-weather-api-key": "API key (or access token) from the weather service. Never shown again after saving.",
+  "cfg-weather-app-key": "Application key from the weather service. Never shown again after saving.",
+  "cfg-weather-api-secret": "API secret from WeatherLink. Never shown again after saving.",
+  "cfg-weather-station-id": "Your station's ID at the weather service.",
+  "cfg-weather-mac": "The weather station's MAC address at the service.",
+  "cfg-weather-send-rf": "Transmit weather reports on RF (needs transmit on).",
+  "cfg-weather-send-is": "Send weather reports to APRS-IS.",
+  "cfg-weather-path": "Digipeater path for RF weather reports, e.g. WIDE2-1.",
+  "cfg-weather-comment": "Optional text after the weather data.",
+  "weather-check": "Fetch the latest reading and show the packet that would be sent. Nothing is transmitted.",
+  "weather-send": "Fetch the latest reading and send it now on RF and/or APRS-IS.",
+  "cfg-telemetry-enabled": "Send telemetry on a schedule.",
+  "cfg-telemetry-interval": "Seconds between telemetry reports (600 or more).",
+  "cfg-telemetry-path": "Digipeater path for RF telemetry, e.g. WIDE2-1.",
+  "cfg-telemetry-send-rf": "Transmit telemetry on RF (needs transmit on).",
+  "cfg-telemetry-send-is": "Send telemetry to APRS-IS.",
+  "cfg-telemetry-title": "Title for the telemetry project, shown on aprs.fi (up to 23 characters).",
+  "cfg-telemetry-status": "Also send a status packet with the pyAPRS version and uptime.",
+  "telemetry-preview": "Read every channel now and show the packets that would be sent. Nothing is transmitted.",
+  "telemetry-send": "Send telemetry now on RF and/or APRS-IS.",
+  "cfg-remote-kiss": "Not active yet: offer a KISS TCP port for other programs.",
+  "cfg-remote-kiss-port": "Port for the KISS TCP output.",
+  "cfg-remote-telnet": "Not active yet: a Telnet packet monitor.",
+  "cfg-remote-telnet-port": "Port for the Telnet monitor.",
+  "new-user": "Callsign of the System Operator to add or reset.",
+  "new-user-password": "Their console password (8+ characters).",
+  "current-password": "Your current console password.",
+  "new-password": "New console password (8+ characters).",
+  "confirm-password": "Type the new password again.",
+  "micro-node-profile": "Apply settings suited to a small receive-only node.",
+  "restart-service": "Restart pyAPRS so receiver settings take effect (signs everyone out)."
+};
+
+function applyTooltips() {
+  for (const [id, tip] of Object.entries(TIPS)) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    if (!el.title) el.title = tip;
+    const label = document.querySelector(`label[for="${id}"]`) || el.closest("label");
+    if (label && !label.title) label.title = tip;
+  }
+  for (let n = 1; n <= 5; n += 1) {
+    const tip = {source: "What this analog channel reports: a built-in metric or a file input.",
+      path: "File to read a number from (file inputs only).", name: "Channel name shown on aprs.fi.",
+      unit: "Unit shown on aprs.fi.", multiply: "Multiply the file reading by this (e.g. 0.001 for millivolts to volts).",
+      scale: "Value of one count: sent number = (reading - offset) / step, 0-255.", offset: "Value at count 0."};
+    for (const [k, t] of Object.entries(tip)) {
+      const el = document.getElementById(`tm-a${n}-${k}`);
+      if (el && !el.title) el.title = t;
+    }
+  }
+  for (let n = 1; n <= 8; n += 1) {
+    const tip = {source: "What this on/off bit reports: a built-in state or a file input.",
+      path: "File to read (file inputs only).", name: "Bit name shown on aprs.fi.",
+      threshold: "A file input is on when its number is above this."};
+    for (const [k, t] of Object.entries(tip)) {
+      const el = document.getElementById(`tm-b${n}-${k}`);
+      if (el && !el.title) el.title = t;
+    }
+  }
+}
+
+applyTooltips();
+loadHealth().catch(healthError);
 showTab((window.location.hash || "#node").slice(1) || "node");
 if (localStorage.getItem(tokenKey)) {
   loadStatus().catch(() => localStorage.removeItem(tokenKey));
 }
+
+document.getElementById("theme-toggle").addEventListener("click", () => {
+  const light = document.documentElement.classList.toggle("light");
+  localStorage.setItem("pyaprs_theme", light ? "light" : "dark");
+});
+
+// ---- Dire Wolf panel (RF/KISS tab) -----------------------------------------
+async function loadDirewolf() {
+  const r = await api("/api/admin/direwolf");
+  const warn = document.getElementById("dw-warnings");
+  const items = [
+    ...r.warnings.map((w) => ["bad", w]),
+    ...r.notes.map((n) => ["note", n]),
+  ];
+  if (r.reachable && !r.warnings.length) items.unshift(["ok", `Dire Wolf answers on ${r.host}:${r.port}.`]);
+  warn.replaceChildren(...items.map(([cls, text]) => {
+    const li = document.createElement("li");
+    li.className = `dw-${cls}`;
+    li.textContent = text;
+    return li;
+  }));
+  const fmt = (v, unit) => (v === null || v === undefined ? "–" : `${v}${unit ? " " + unit : ""}`);
+  document.getElementById("dw-timing").replaceChildren(...r.timing.map((t) => {
+    const tr = document.createElement("tr");
+    const conf = fmt(t.conf, t.unit) + (t.conf_is_default ? " (default)" : "");
+    [t.name, conf, t.app === null ? "–" : fmt(t.app, t.unit), fmt(t.effective, t.unit)].forEach((text, i) => {
+      const td = document.createElement(i === 0 ? "th" : "td");
+      td.textContent = text;
+      tr.append(td);
+    });
+    return tr;
+  }));
+  const conf = document.getElementById("dw-conf");
+  const keys = ["MYCALL", "MODEM", "ADEVICE", "PTT", "KISSPORT", "AGWPORT", "IGSERVER"];
+  const rows = keys.filter((k) => r.conf[k]).map((k) => [k, r.conf[k]]);
+  Object.entries(r.conf_counts || {}).forEach(([k, n]) => rows.push([k, `${n} line${n === 1 ? "" : "s"}`]));
+  if (!rows.length) rows.push(["direwolf.conf", r.conf_error || "not read"]);
+  else rows.unshift(["File", r.conf_path]);
+  conf.replaceChildren(...rows.flatMap(([k, v]) => {
+    const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = v;
+    return [dt, dd];
+  }));
+}
+
+document.getElementById("dw-refresh").addEventListener("click", () => loadDirewolf().catch((e) => setText("dw-message", e.message)));
+document.getElementById("dw-apply").addEventListener("click", async () => {
+  try {
+    const r = await api("/api/admin/direwolf/apply", {method: "POST", body: "{}"});
+    setText("dw-message", r.ok ? `Sent to Dire Wolf: ${r.sent}` : r.error);
+    loadDirewolf().catch(() => {});
+  } catch (e) { setText("dw-message", e.message); }
+});
+document.querySelectorAll('[data-tab-target="rf"]').forEach((a) => a.addEventListener("click", () => {
+  if (currentUser) loadDirewolf().catch((e) => setText("dw-message", e.message));
+}));

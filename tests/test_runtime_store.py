@@ -134,3 +134,39 @@ def test_parse_aprs_is_line():
 def test_aprs_is_passcode_ignores_ssid():
     assert aprs_is_passcode("AI3I") == aprs_is_passcode("AI3I-10")
     assert isinstance(aprs_is_passcode("AI3I"), int)
+
+
+def test_activity_stats_windows_channels_and_reach(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+    store = APRSHeardStore(db_path=tmp_path / "heard.db")
+    near = parse_info(source="N1RF", destination="APRS", info="!4045.10N/07933.08W>near")
+    far = parse_info(source="N2RF", destination="APRS", info="!4100.00N/08000.00W>far")
+    net = parse_info(source="N3IS", destination="APRS", info=">from the internet")
+    old = parse_info(source="N4OLD", destination="APRS", info=">yesterday")
+    store.record(near, received_at=now - timedelta(minutes=5), channel="rf")
+    store.record(far, received_at=now - timedelta(minutes=30), channel="rf")
+    store.record(net, received_at=now - timedelta(minutes=2), channel="aprs-is")
+    store.record(old, received_at=now - timedelta(hours=30), channel="rf")
+
+    stats = store.activity_stats(node_lat=40.75163, node_lon=-79.55140, now=now)
+    assert stats["stations_10m"] == 2
+    assert stats["stations_1h"] == 3
+    assert stats["stations_24h"] == 3
+    assert stats["rf_stations_1h"] == 2
+    assert stats["is_packets_1h"] == 1
+    assert stats["last_rf"]["call"] == "N1RF"
+    assert stats["farthest_rf"]["call"] == "N2RF"
+    assert stats["farthest_rf"]["km"] > 30
+
+    reloaded = APRSHeardStore(db_path=tmp_path / "heard.db")
+    assert reloaded.activity_stats(now=now)["rf_packets_24h"] >= 0
+
+
+def test_old_telemetry_definition_rows_load_as_telemetry():
+    from pyaprs.store import _upgrade_row
+    row = _upgrade_row({"category": "message", "message_kind": "message", "text": "UNIT.Volts,degF"})
+    assert row["category"] == "telemetry" and row["message_kind"] == "telemetry-unit"
+    keep = _upgrade_row({"category": "message", "message_kind": "message", "text": "hello"})
+    assert keep["category"] == "message"

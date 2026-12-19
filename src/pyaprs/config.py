@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from dataclasses import fields as dataclass_fields
 from pathlib import Path
+import json
 import secrets
 import tempfile
 from typing import Any
@@ -19,7 +20,7 @@ except ModuleNotFoundError:  # pragma: no cover
 @dataclass(slots=True)
 class NodeConfig:
     call: str = "N0CALL-10"
-    name: str = "pyAPRS APRS Node"
+    name: str = "pyAPRS Node"
     locator: str = ""
     latitude: float = 0.0
     longitude: float = 0.0
@@ -31,6 +32,13 @@ class KissConfig:
     tcp_host: str = "127.0.0.1"
     tcp_port: int = 8001
     default_port: int = 0
+    # KISS timing sent to the TNC on every connect (ms; PERSIST 0-255). 0 = leave the TNC's own.
+    txdelay_ms: int = 0
+    txtail_ms: int = 0
+    persist: int = 0
+    slottime_ms: int = 0
+    # Path to Dire Wolf's config, for the console's read-only view and conflict checks.
+    direwolf_conf: str = ""
 
 
 @dataclass(slots=True)
@@ -76,29 +84,41 @@ class BeaconConfig:
     interval_seconds: int = 1800
     destination: str = "APRS"
     path: str = "WIDE1-1,WIDE2-1"
-    text: str = ">pyAPRS APRS node"
-    symbol_table: str = "/"
-    symbol_code: str = ">"
+    text: str = ">pyAPRS Node"
+    symbol_table: str = "I"
+    symbol_code: str = "&"
     include_position: bool = True
 
 
 @dataclass(slots=True)
 class WeatherConfig:
     enabled: bool = False
+    # disabled | ambient | wunderground | ecowitt | tempest | weatherlink
     source: str = "disabled"
-    station_type: str = ""
     interval_seconds: int = 600
-    weather_underground_enabled: bool = False
-    weather_underground_station: str = ""
-    weather_underground_password: str = ""
+    api_key: str = ""            # Ambient/Ecowitt API key, WU API key, Tempest token, WeatherLink API key
+    application_key: str = ""    # Ambient/Ecowitt application key
+    api_secret: str = ""         # WeatherLink API secret
+    station_id: str = ""         # WU station ID, Tempest station ID, WeatherLink station ID
+    device_mac: str = ""         # Ambient (optional, picks a device) / Ecowitt (required)
+    send_rf: bool = True
+    send_aprs_is: bool = True
+    path: str = "WIDE2-1"
+    comment: str = ""
 
 
 @dataclass(slots=True)
 class TelemetryConfig:
     enabled: bool = False
-    interval_seconds: int = 600
-    include_packet_counters: bool = True
-    include_decode_efficiency: bool = True
+    interval_seconds: int = 1800
+    send_rf: bool = True
+    send_aprs_is: bool = True
+    path: str = "WIDE2-1"
+    title: str = "pyAPRS Node"
+    send_status: bool = True
+    # JSON: {"analog": [5 x {source, path, name, unit, multiply, scale, offset}],
+    #        "bits": [8 x {source, path, name, threshold}]}; empty = defaults
+    channels: str = ""
 
 
 @dataclass(slots=True)
@@ -158,6 +178,9 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         cfg.kiss.tcp_host = str(section.get("tcp_host", cfg.kiss.tcp_host))
         cfg.kiss.tcp_port = int(section.get("tcp_port", cfg.kiss.tcp_port))
         cfg.kiss.default_port = int(section.get("default_port", cfg.kiss.default_port))
+        for name in ("txdelay_ms", "txtail_ms", "persist", "slottime_ms"):
+            setattr(cfg.kiss, name, max(0, int(section.get(name, getattr(cfg.kiss, name)) or 0)))
+        cfg.kiss.direwolf_conf = str(section.get("direwolf_conf", cfg.kiss.direwolf_conf))
     if "web" in data:
         section = data["web"]
         cfg.web.host = str(section.get("host", cfg.web.host))
@@ -208,6 +231,27 @@ def _load_section(data: dict[str, Any], name: str, target: object) -> None:
             setattr(target, f.name, str(value))
 
 
+WEATHER_SECRETS = ("api_key", "application_key", "api_secret")
+
+
+def _weather_public(cfg: AppConfig) -> dict[str, Any]:
+    out = _section_to_dict(cfg.weather)
+    for key in WEATHER_SECRETS:
+        out[f"{key}_set"] = bool(out.pop(key))
+    return out
+
+
+def _telemetry_public(cfg: AppConfig) -> dict[str, Any]:
+    from dataclasses import asdict
+
+    from .telemetry import load_channels   # local import: telemetry imports nothing from config
+
+    out = _section_to_dict(cfg.telemetry)
+    analog, bits = load_channels(cfg.telemetry.channels)
+    out["effective_channels"] = {"analog": [asdict(c) for c in analog], "bits": [asdict(b) for b in bits]}
+    return out
+
+
 def config_to_dict(cfg: AppConfig) -> dict[str, Any]:
     return {
         "node": _section_to_dict(cfg.node),
@@ -220,8 +264,8 @@ def config_to_dict(cfg: AppConfig) -> dict[str, Any]:
         "aprs_is": _section_to_dict(cfg.aprs_is),
         "digipeater": _section_to_dict(cfg.digipeater),
         "beacon": _section_to_dict(cfg.beacon),
-        "weather": _section_to_dict(cfg.weather),
-        "telemetry": _section_to_dict(cfg.telemetry),
+        "weather": _weather_public(cfg),
+        "telemetry": _telemetry_public(cfg),
         "remote": _section_to_dict(cfg.remote),
         "profile": _section_to_dict(cfg.profile),
         "safety": _section_to_dict(cfg.safety),
@@ -292,6 +336,8 @@ def _update_section(section: object, values: dict[str, Any]) -> None:
     for key, value in values.items():
         if key not in allowed or key in {"admin_token", "admin_password_hash"}:
             continue
+        if key in WEATHER_SECRETS and isinstance(section, WeatherConfig) and not str(value).strip():
+            continue  # blank secret field in the console means "keep the saved one"
         current = getattr(section, key)
         if isinstance(current, bool):
             setattr(section, key, bool(value))
@@ -310,8 +356,7 @@ def _toml_value(value: Any) -> str:
         return str(value)
     if isinstance(value, float):
         return str(value)
-    escaped = str(value).replace("\\", "\\\\").replace('"', '\\"')
-    return f'"{escaped}"'
+    return json.dumps(str(value), ensure_ascii=False)
 
 
 def update_admin_password_hash(path: str | Path, password_hash: str) -> None:

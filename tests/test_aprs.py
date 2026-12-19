@@ -473,3 +473,19 @@ def test_parse_item_packet_with_position():
     assert packet.item_name == "ITEM"
     assert packet.item_alive is True
     assert packet.longitude == -72.029167
+
+
+def test_telemetry_definitions_are_telemetry_not_messages():
+    for word in ("PARM", "UNIT", "EQNS", "BITS"):
+        packet = parse_info(source="KC3ARY", destination="APRS", path=(),
+                            info=f":KC3ARY   :{word}.Batt,Temp,Light")
+        assert packet is not None
+        assert packet.category == "telemetry"
+        assert packet.message_kind == f"telemetry-{word.lower()}"
+        assert packet.addressee == "KC3ARY"
+
+
+def test_message_that_merely_mentions_parm_is_still_a_message():
+    packet = parse_info(source="K3ABC", destination="APRS", path=(),
+                        info=":N0CALL   :PARM is set now{12")
+    assert packet.category == "message" and packet.message_kind == "message"

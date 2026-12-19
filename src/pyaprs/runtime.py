@@ -13,6 +13,7 @@ from .config import APRSISConfig, BeaconConfig, DigipeaterConfig, KissConfig, No
 from .packet import APRSOutboundPacket, build_position_beacon, build_status_packet
 from .policy import DigipeaterPolicy
 from .store import APRSHeardStore, iso_utc, utc_now
+from .direwolf import describe_params, kiss_param_frames
 from .transport.kiss import CMD_DATA, decode_stream, encode as encode_kiss
 
 LOG = logging.getLogger(__name__)
@@ -126,6 +127,11 @@ class KissTCPReceiver:
         self.stats.last_connected_at = utc_now()
         self.stats.last_error = ""
         LOG.info("kiss tcp: connected to %s:%d", self._cfg.tcp_host, self._cfg.tcp_port)
+        params = kiss_param_frames(self._cfg, self._cfg.default_port)
+        if params:
+            writer.write(params)
+            await writer.drain()
+            LOG.info("kiss tcp: sent %s", describe_params(self._cfg))
         buf = bytearray()
         try:
             while self.stats.running:

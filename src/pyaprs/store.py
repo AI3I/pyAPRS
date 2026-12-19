@@ -5,8 +5,10 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
+import re
 from pathlib import Path
 import sqlite3
+from math import asin, cos, radians, sin, sqrt
 from threading import RLock
 from typing import Any
 
@@ -141,6 +143,8 @@ class APRSHeardStore:
         self._max_packets = max_packets
         self._db_path = Path(db_path) if db_path else None
         self._lock = RLock()
+        # Lightweight per-packet events for the activity cards (kept 24 h, not capped by max_packets).
+        self._events: deque[tuple[float, str, str, str, bool]] = deque()
         if self._db_path:
             self._init_db()
             self._load_recent()
@@ -170,6 +174,7 @@ class APRSHeardStore:
         self._packets.appendleft(row)
         station_packets = self._station_packets.setdefault(call, deque(maxlen=self._max_packets))
         station_packets.appendleft(row)
+        self._note_event(row, ts)
         if persist and self._db_path:
             self._persist_row(row)
 
@@ -218,6 +223,66 @@ class APRSHeardStore:
             rows.sort(key=lambda station: station.last_heard, reverse=True)
             return [station.to_dict() for station in rows[:limit]]
 
+    def _note_event(self, row: dict[str, Any], ts: datetime) -> None:
+        stamp = ts.timestamp()
+        self._events.append((
+            stamp,
+            str(row.get("channel") or "rf"),
+            str(row.get("category") or ""),
+            str(row.get("source") or "").upper(),
+            bool(row.get("weather")),
+        ))
+        cutoff = stamp - EVENT_WINDOW_SECONDS
+        while self._events and self._events[0][0] < cutoff:
+            self._events.popleft()
+
+    def activity_stats(
+        self,
+        *,
+        node_lat: float | None = None,
+        node_lon: float | None = None,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Counts for the activity cards: rolling windows per channel, last RF, reach."""
+        t = (now or utc_now()).timestamp()
+        with self._lock:
+            events = list(self._events)
+            stations = list(self._stations.values())
+
+        def window(seconds: float, channel: str | None = None) -> list[tuple[float, str, str, str, bool]]:
+            return [e for e in events if t - e[0] <= seconds and (channel is None or e[1] == channel)]
+
+        hour, day = window(3600), window(EVENT_WINDOW_SECONDS)
+        rf_hour, is_hour = window(3600, "rf"), window(3600, "aprs-is")
+        rf_day = window(EVENT_WINDOW_SECONDS, "rf")
+        last_rf = max((e for e in events if e[1] == "rf"), default=None, key=lambda e: e[0])
+        farthest: dict[str, Any] | None = None
+        if node_lat is not None and node_lon is not None:
+            rf_calls = {e[3] for e in rf_day}
+            for station in stations:
+                if station.call not in rf_calls or station.latitude is None or station.longitude is None:
+                    continue
+                km = _distance_km(node_lat, node_lon, station.latitude, station.longitude)
+                if farthest is None or km > farthest["km"]:
+                    farthest = {"call": station.call, "km": round(km, 1)}
+        return {
+            "stations_10m": len({e[3] for e in window(600)}),
+            "stations_1h": len({e[3] for e in hour}),
+            "stations_24h": len({e[3] for e in day}),
+            "rf_packets_1h": len(rf_hour),
+            "rf_stations_1h": len({e[3] for e in rf_hour}),
+            "rf_packets_24h": len(rf_day),
+            "rf_stations_24h": len({e[3] for e in rf_day}),
+            "is_packets_1h": len(is_hour),
+            "is_stations_1h": len({e[3] for e in is_hour}),
+            "messages_24h": sum(1 for e in day if e[2] == "message"),
+            "weather_stations_24h": len({e[3] for e in day if e[4]}),
+            "positioned_stations": sum(1 for s in stations if s.latitude is not None),
+            "last_rf": {"call": last_rf[3], "at": iso_utc(datetime.fromtimestamp(last_rf[0], timezone.utc))}
+            if last_rf else None,
+            "farthest_rf": farthest,
+        }
+
     def summary(self) -> dict[str, int]:
         with self._lock:
             return {
@@ -259,7 +324,42 @@ class APRSHeardStore:
             ).fetchall()
         with self._lock:
             for (row_json,) in reversed(rows):
-                self._record_row(json.loads(row_json), persist=False)
+                self._record_row(_upgrade_row(json.loads(row_json)), persist=False)
+            self._load_events()
+
+    def _load_events(self) -> None:
+        """Rebuild 24 h of card counts after a restart (beyond the max_packets rows kept in memory)."""
+        assert self._db_path is not None
+        since = iso_utc(datetime.fromtimestamp(utc_now().timestamp() - EVENT_WINDOW_SECONDS, timezone.utc))
+        with sqlite3.connect(self._db_path) as db:
+            rows = db.execute(
+                "SELECT row_json FROM packets WHERE received_at >= ? ORDER BY id", (since,),
+            ).fetchall()
+        self._events.clear()
+        for (row_json,) in rows:
+            row = _upgrade_row(json.loads(row_json))
+            self._note_event(row, parse_utc(row["received_at"]))
+
+
+EVENT_WINDOW_SECONDS = 24 * 3600
+_TELEMETRY_SETUP_RE = re.compile(r"^(PARM|UNIT|EQNS|BITS)\.")
+
+
+def _upgrade_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Rows saved before telemetry definitions (PARM./UNIT./EQNS./BITS.) were told apart
+    from messages: re-label them as they load."""
+    if row.get("category") == "message" and row.get("message_kind") == "message":
+        setup = _TELEMETRY_SETUP_RE.match(str(row.get("text", "")))
+        if setup:
+            row["category"] = "telemetry"
+            row["message_kind"] = f"telemetry-{setup.group(1).lower()}"
+    return row
+
+
+def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    dlat, dlon = radians(lat2 - lat1), radians(lon2 - lon1)
+    a = sin(dlat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon / 2) ** 2
+    return 6371.0 * 2 * asin(sqrt(a))
 
 
 def parse_utc(value: str) -> datetime:

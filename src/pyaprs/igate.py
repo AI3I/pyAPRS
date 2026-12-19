@@ -73,6 +73,16 @@ class IGate:
         """Called by the APRS-IS connection when it connects (send fn) or drops (None)."""
         self._is_send = send_line
 
+    def can_send_is(self) -> bool:
+        return self._is_send is not None
+
+    def send_is_line(self, line: str) -> bool:
+        """Send our own packet (e.g. weather) straight to APRS-IS; False if not verified."""
+        if self._is_send is None:
+            return False
+        self._is_send(line)
+        return True
+
     def status(self) -> dict[str, Any]:
         now = self._clock()
         window = self._cfg.is_to_rf_window_minutes * 60
@@ -142,21 +152,49 @@ class IGate:
 
         path = () if heard[1] == 0 else ("WIDE1-1",)
         outbound = self._third_party(packet, path)
-        loop = asyncio.get_running_loop()
-        loop.create_task(self._tx.send(outbound))
-        self.stats["gated_to_rf"] += 1
-        LOG.info("igate: gated message %s>%s to RF", source, addressee)
-
+        courtesy = None
         pos = self._is_positions.get(source)
         if (pos and now - pos[0] <= POSITION_MAX_AGE
                 and now - self._position_sent.get(source, -1e9) >= POSITION_RESEND
                 and len(self._rf_sends) < MAX_RF_PER_MINUTE):
             self._position_sent[source] = now
             self._rf_sends.append(now)
-            loop.create_task(self._tx.send(self._third_party(pos[1], path)))
-            self.stats["positions_to_rf"] += 1
-            LOG.info("igate: sent position of %s to RF after its message", source)
+            courtesy = self._third_party(pos[1], path)
+        asyncio.get_running_loop().create_task(
+            self._send_gated(outbound, courtesy, source, addressee, key, now)
+        )
         return outbound
+
+    async def _send_gated(
+        self, outbound: APRSOutboundPacket, courtesy: APRSOutboundPacket | None,
+        source: str, addressee: str, key: tuple[str, str, str], queued_at: float,
+    ) -> None:
+        try:
+            result = await self._tx.send(outbound)
+            if not result.get("ok"):
+                raise OSError(result.get("error") or "KISS send failed")
+        except Exception as exc:
+            LOG.warning("igate: RF message to %s failed: %s", addressee, exc)
+            if self._recent_down.get(key) == queued_at:
+                del self._recent_down[key]
+            if courtesy and self._position_sent.get(source) == queued_at:
+                del self._position_sent[source]
+            return
+        self.stats["gated_to_rf"] += 1
+        LOG.info("igate: gated message %s>%s to RF", source, addressee)
+        if courtesy is None:
+            return
+        try:
+            result = await self._tx.send(courtesy)
+            if not result.get("ok"):
+                raise OSError(result.get("error") or "KISS send failed")
+        except Exception as exc:
+            LOG.warning("igate: courtesy position of %s failed: %s", source, exc)
+            if self._position_sent.get(source) == queued_at:
+                del self._position_sent[source]
+            return
+        self.stats["positions_to_rf"] += 1
+        LOG.info("igate: sent position of %s to RF after its message", source)
 
     def _third_party(self, packet: APRSPacket, path: tuple[str, ...]) -> APRSOutboundPacket:
         info = f"}}{packet.source.upper()}>{packet.destination.upper()},TCPIP,{self._call}*:{packet.info}"

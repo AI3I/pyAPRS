@@ -56,8 +56,12 @@ def _cmd_decode_ax25_hex(packet_hex: str) -> int:
 
 
 async def _cmd_serve_web(config_path: str) -> None:
+    import time
+
     from .igate import IGate
     from .runtime import APRSISReceiver, BeaconService, KissTCPReceiver
+    from .telemetry import TelemetryService
+    from .weather import WeatherService
     from .store import APRSHeardStore
     from .web.app import WebApp
     from .web_server import HTTPServer
@@ -77,8 +81,36 @@ async def _cmd_serve_web(config_path: str) -> None:
     igate = IGate(cfg.aprs_is, cfg.safety, cfg.node.call, receiver.transmitter)
     receiver.igate = igate
     aprs_is = APRSISReceiver(cfg.aprs_is, heard, login_call=cfg.node.call, igate=igate)
+    weather = WeatherService(cfg, receiver.transmitter, igate)
+    started = time.time()
+
+    def telemetry_context() -> dict:
+        rx, isrx = receiver.status(), aprs_is.status()
+        stats = heard.activity_stats()
+        ig = igate.status()
+        return {
+            "rf_packets_total": rx.get("packets_received"),
+            "decode_errors_total": rx.get("decode_errors"),
+            "is_packets_total": isrx.get("packets_received"),
+            "igate_uploads_total": ig.get("uploaded"),
+            "igate_gated_total": ig.get("gated_to_rf"),
+            "rf_stations_1h": stats.get("rf_stations_1h"),
+            "kiss": bool(rx.get("connected")),
+            "aprs_is": bool(isrx.get("connected") and isrx.get("verified")),
+            "digi": bool(cfg.digipeater.enabled and cfg.safety.rf_transmit_enabled
+                         and (cfg.digipeater.wide1_1 or cfg.digipeater.widen_n)),
+            "igate": bool(cfg.aprs_is.enabled and cfg.aprs_is.rf_to_is and ig.get("aprs_is_connected")),
+            "weather_ok": None if not cfg.weather.enabled else (
+                weather.observation is not None and not weather.last_error),
+            "temperature_f": weather.observation.temperature_f if weather.observation else None,
+            "started_at_epoch": started,
+        }
+
+    telemetry = TelemetryService(cfg, receiver.transmitter, igate, context=telemetry_context)
     receiver.start()
     aprs_is.start()
+    weather.start()
+    telemetry.start()
     if cfg.safety.rf_transmit_enabled:
         beacon.start()
     app = WebApp(
@@ -87,6 +119,8 @@ async def _cmd_serve_web(config_path: str) -> None:
         receiver=receiver,
         aprs_is=aprs_is,
         beacon=beacon,
+        weather=weather,
+        telemetry=telemetry,
         config_path=config_path,
     )
     server = HTTPServer(
@@ -103,6 +137,8 @@ async def _cmd_serve_web(config_path: str) -> None:
         await receiver.stop()
         await aprs_is.stop()
         await beacon.stop()
+        await weather.stop()
+        await telemetry.stop()
         await server.stop()
 
 

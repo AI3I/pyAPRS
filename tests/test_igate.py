@@ -85,6 +85,19 @@ async def test_message_gated_to_nearby_station_as_third_party():
     assert out.info == "}W1AW>APRS,TCPIP,AI3I-10*::N3ABC-7  :hello{12"
 
 
+async def test_failed_rf_send_does_not_count_or_suppress_retry():
+    gate, _, tx, _ = make()
+    async def fail(_packet):
+        return {"ok": False, "error": "link down"}
+    tx.send = fail
+    gate.on_rf_frame(*rf("N3ABC", ">here"))
+    line = "W1AW>APRS,TCPIP*::N3ABC    :hi{1"
+    assert gate.on_is_packet(parse_aprs_is_line(line)) is not None
+    await asyncio.sleep(0)
+    assert gate.stats["gated_to_rf"] == 0
+    assert gate.on_is_packet(parse_aprs_is_line(line)) is not None
+
+
 async def test_message_via_digi_uses_wide1_and_hop_limit_applies():
     gate, _, tx, _ = make()
     gate.on_rf_frame(*rf("N3ABC", ">far", ("W3DIG", "WIDE2-1"), used=1))

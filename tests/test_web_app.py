@@ -10,6 +10,7 @@ from pyaprs.config import AppConfig, load_config
 from pyaprs.store import APRSHeardStore
 from pyaprs.web.app import WebApp
 from pyaprs.web_server import HTTPRequest
+from pyaprs.weather import WeatherService
 
 
 def _request(path: str, *, method: str = "GET", body: bytes = b"", token: str = "") -> HTTPRequest:
@@ -102,7 +103,7 @@ async def test_sysop_route_serves_console():
 
     assert response is not None
     assert response.status == 200
-    assert b"pyAPRS SysOp" in response.body
+    assert b"<title>pyAPRS System Operator</title>" in response.body
     assert b'<label for="callsign">Callsign</label>' in response.body
     assert b'value="SYSOP"' not in response.body
     assert response.body.index(b'id="cfg-node-latitude"') < response.body.index(b'id="cfg-node-longitude"')
@@ -110,13 +111,16 @@ async def test_sysop_route_serves_console():
     assert b'class="sidebar-nav"' in response.body
     assert b'href="#node"' in response.body
     assert b'class="panel" data-tab-panel="node"' in response.body
-    assert b'class="panel stations-panel" data-tab-panel="testing"' in response.body
+    assert b'<strong>Packet Tools</strong><span>Decode/Test</span>' in response.body
+    assert b'pyAPRS System Operator Console</h1>' in response.body and b'At A Glance' in response.body
+    assert b'id="stations-body"' not in response.body
     assert b"Configuration and Tools" in response.body
-    assert b'data-tab-panel="node rf aprs-is digi beacon weather runtime">Save Configuration' in response.body
+    assert b'data-tab-panel="node rf aprs-is digi beacon weather telemetry runtime">Save Configuration' in response.body
     assert b"Use decimal degrees, with south and west as negative" in response.body
-    assert b'<label for="cfg-weather-source">Input Source</label><select id="cfg-weather-source">' in response.body
-    assert b'<option value="disabled">Disabled</option>' in response.body
-    assert b'<option value="">Generic APRS WX</option>' in response.body
+    assert b'<label for="cfg-weather-source">Weather service</label><select id="cfg-weather-source">' in response.body
+    assert b'<option value="disabled">None</option>' in response.body
+    assert b'<option value="ambient">Ambient Weather</option>' in response.body
+    assert b'id="tm-a5-offset"' in response.body and b'id="tm-b8-threshold"' in response.body
     assert b"Confirm Text" not in response.body
     assert b'<label for="cfg-aprs-is-radius">Download radius around the station (km)</label>' in response.body
     assert b"Gate internet messages to nearby RF stations" in response.body
@@ -131,31 +135,27 @@ async def test_sysop_route_serves_console():
     assert b'id="diag-digi-policy"' in response.body
 
 
-def test_public_activity_page_breaks_packets_into_protocol_fields():
-    body = (WebApp(AppConfig()).static_dir / "index.html").read_bytes()
+def test_public_page_has_feed_map_and_detail_column():
+    static = WebApp(AppConfig()).static_dir
+    body = (static / "index.html").read_bytes()
 
-    assert b"<th>Destination</th>" in body
-    assert b"<th>Symbol</th>" in body
-    assert b"<th>Kind</th>" in body
-    assert b"<th>ID</th>" in body
-    assert b'id="activity-filter-source"' in body
-    assert b'id="activity-filter-type"' in body
-    assert b'id="activity-filter-path"' in body
-    assert b'id="activity-filter-symbol"' in body
-    assert b'id="activity-filter-range"' in body
-    assert b'id="activity-page-prev"' in body
-    assert b'id="activity-page-size"' in body
-    assert b'id="station-page-prev"' in body
-    assert b'id="message-page-prev"' in body
-    assert b'id="packet-detail"' in body
-    assert body.index(b'id="station-body"') < body.index(b'id="station-page-prev"')
-    assert body.index(b'id="station-page-prev"') < body.index(b"Station Detail")
-    assert body.index(b'id="message-body"') < body.index(b'id="message-page-prev"')
-    assert body.index(b'id="message-page-prev"') < body.index(b"Recent Local APRS Activity")
-    assert body.index(b'id="packet-detail"') < body.index(b'id="activity-body"')
-    assert body.index(b'id="activity-body"') < body.index(b'id="activity-page-prev"')
-    assert b'id="packet-raw"' not in body
-
+    # One live list on the left: search, filter chips, raw-packet switch.
+    assert b'id="feed-list"' in body
+    assert b'id="feed-search"' in body
+    for name in (b"all", b"rf", b"weather", b"moving", b"objects", b"messages"):
+        assert b'data-filter="' + name + b'"' in body
+    assert b'id="feed-raw"' in body
+    # Right column: map on top, then node overview / station detail in one place.
+    assert body.index(b'id="feed-list"') < body.index(b'id="station-map"')
+    assert body.index(b'id="station-map"') < body.index(b'id="overview"')
+    assert body.index(b'id="overview"') < body.index(b'id="detail-body"')
+    assert b'id="units-toggle"' in body
+    # Standard APRS symbol sprites ship with the page, with their licensing file.
+    for sheet in ("0", "1", "2"):
+        assert (static / "aprs-symbols" / f"aprs-symbols-24-{sheet}.png").exists()
+        assert (static / "aprs-symbols" / f"aprs-symbols-48-{sheet}.png").exists()
+    assert (static / "aprs-symbols" / "COPYRIGHT.md").exists()
+    assert b"hessu/aprs-symbols" in body
 
 async def test_admin_status_requires_token():
     cfg = AppConfig()
@@ -191,7 +191,7 @@ async def test_admin_status_with_token():
     cfg.web.admin_token = "secret"
     cfg.node.call = "AI3I-10"
     cfg.weather.enabled = True
-    cfg.weather.source = "manual"
+    cfg.weather.source = "ambient"
     cfg.digipeater.enabled = True
     app = WebApp(cfg)
 
@@ -201,8 +201,8 @@ async def test_admin_status_with_token():
     assert response.status == 200
     body = json.loads(response.body)
     assert body["node"]["call"] == "AI3I-10"
-    assert body["subsystems"]["weather"]["runtime"] == "not implemented"
-    assert body["subsystems"]["weather"]["source"] == "manual"
+    assert body["subsystems"]["weather"]["runtime"] == "not running"
+    assert body["subsystems"]["weather"]["provider"] == "Ambient Weather"
     assert body["subsystems"]["digipeater"]["rf_transmit_blocked"] is True
 
 
@@ -510,6 +510,15 @@ async def test_admin_can_add_and_delete_additional_users(tmp_path):
     assert "SYSOP" in updated.users
     assert "AI3I" not in updated.users
 
+    listed = await app.handle_request(_request("/api/admin/users", token=token))
+    assert json.loads(listed.body)["current_user"] == "SYSOP"
+    self_delete = await app.handle_request(_request(
+        "/api/admin/users/SYSOP",
+        method="DELETE",
+        token=token,
+    ))
+    assert self_delete.status == 400
+
 
 async def test_admin_aprs_is_passcode_endpoint():
     cfg = AppConfig()
@@ -732,7 +741,7 @@ async def test_admin_beacon_preview_endpoint():
 
     assert response is not None
     assert response.status == 200
-    assert json.loads(response.body)["info"] == "!4000.00N/07500.00W>node"
+    assert json.loads(response.body)["info"] == "!4000.00NI07500.00W&node"
 
 
 async def test_admin_beacon_send_requires_rf_safety_interlock():
@@ -796,6 +805,46 @@ async def test_admin_beacon_send_needs_only_rf_transmit_enabled():
     assert allowed is not None
     assert allowed.status == 200
     assert json.loads(allowed.body)["info"] == ">sent"
+
+
+async def test_admin_weather_test_preview_and_rf_send():
+    class FakeTx:
+        def __init__(self):
+            self.packets = []
+
+        async def send(self, packet):
+            self.packets.append(packet)
+            return {"ok": True}
+
+    cfg = AppConfig()
+    cfg.web.admin_password_hash = hash_password("secret-password")
+    cfg.node.call = "AI3I-7"
+    cfg.node.latitude, cfg.node.longitude = 40.0, -75.0
+    tx = FakeTx()
+    app = WebApp(cfg, weather=WeatherService(cfg, tx))
+    login = await app.handle_request(_request(
+        "/api/admin/login", method="POST",
+        body=json.dumps({"username": "SYSOP", "password": "secret-password"}).encode(),
+    ))
+    token = json.loads(login.body)["token"]
+    preview = await app.handle_request(_request(
+        "/api/admin/weather/test/preview", method="POST", token=token,
+        body=b'{"case":"complete"}',
+    ))
+    assert preview.status == 200
+    assert json.loads(preview.body)["packet"]["info"].endswith("h65b10185 pyAPRS WX test")
+    assert not tx.packets
+    denied = await app.handle_request(_request(
+        "/api/admin/weather/test/send", method="POST", token=token,
+        body=b'{"case":"complete"}',
+    ))
+    assert denied.status == 403 and not tx.packets
+    cfg.safety.rf_transmit_enabled = True
+    sent = await app.handle_request(_request(
+        "/api/admin/weather/test/send", method="POST", token=token,
+        body=b'{"case":"complete"}',
+    ))
+    assert sent.status == 200 and len(tx.packets) == 1
 
 
 async def test_admin_packet_injection_records_sample_without_rf():

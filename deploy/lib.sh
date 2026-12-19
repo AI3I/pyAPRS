@@ -101,6 +101,22 @@ ensure_rf_membership() {
   for group in dialout audio lock; do
     getent group "$group" >/dev/null 2>&1 && usermod -aG "$group" "$PYAPRS_USER" || true
   done
+  ensure_pi_firmware_access
+}
+
+# Raspberry Pi: telemetry reads core voltage / throttling through vcgencmd, which
+# needs /dev/vcio. Raspberry Pi OS gives the video group access; plain Debian
+# leaves it root-only, so add the same rule there.
+ensure_pi_firmware_access() {
+  grep -qs "Raspberry Pi" /sys/firmware/devicetree/base/model 2>/dev/null || return 0
+  getent group video >/dev/null 2>&1 || return 0
+  usermod -aG video "$PYAPRS_USER" || true
+  if [ -e /dev/vcio ] && [ ! -e /etc/udev/rules.d/99-pyaprs-vcio.rules ] \
+     && ! grep -qs 'vcio' /lib/udev/rules.d/*raspberrypi* /etc/udev/rules.d/*raspberrypi* 2>/dev/null; then
+    printf '%s\n' 'KERNEL=="vcio", GROUP="video", MODE="0660"' > /etc/udev/rules.d/99-pyaprs-vcio.rules
+    udevadm control --reload-rules 2>/dev/null || true
+    udevadm trigger --name-match=vcio 2>/dev/null || true
+  fi
 }
 
 ensure_layout() {
@@ -120,6 +136,9 @@ sync_tree() {
     --exclude '__pycache__/' \
     --exclude '*.pyc' \
     --exclude 'config/pyaprs.toml' \
+    --exclude 'direwolf.conf' \
+    --exclude '*.bkp' \
+    --exclude '*.bkp-*' \
     --exclude 'data/' \
     --exclude 'logs/' \
     "$root"/ "$PYAPRS_APP_DIR"/

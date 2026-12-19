@@ -7,7 +7,9 @@ function formatTime(value) {
   if (!value) return "-";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString();
+  const time = date.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+  if (date.toDateString() === new Date().toDateString()) return time;
+  return `${date.toLocaleDateString([], {month: "short", day: "numeric"})} ${time}`;
 }
 
 async function api(path) {
@@ -44,6 +46,20 @@ function packetSymbol(packet) {
   return `${packet.symbol_table || ""}${packet.symbol_code || ""}`;
 }
 
+
+function symbolName(packet) {
+  const info = aprsSymbolInfo(packet.symbol_table, packet.symbol_code);
+  if (!info) return "";
+  const table = packet.symbol_table;
+  // APRS 1.2 overlays on the gateway diamond (&) name the kind of iGate.
+  const IGATES = {I: "iGate", R: "RX-only iGate", T: "TX iGate", "2": "TX iGate (1 hop)", P: "PSKmail gateway", A: "AX.25 gateway", W: "WIRES-X gateway", D: "D-Star gateway"};
+  if (packet.symbol_code === "&" && IGATES[table]) return IGATES[table];
+  if (table && !"/\\".includes(table)) {
+    return /\(overlay\)/i.test(info[1]) ? info[1].replace(/\(overlay\)/i, `(overlay ${table})`) : `${info[1]} (overlay ${table})`;
+  }
+  return info[1];
+}
+
 function packetEntity(packet) {
   if (packet.object_name) return packet.object_name;
   if (packet.item_name) return packet.item_name;
@@ -63,7 +79,24 @@ function packetPosition(packet) {
   return `${Number(packet.latitude).toFixed(5)}, ${Number(packet.longitude).toFixed(5)}`;
 }
 
+const TELEMETRY_SETUP = {parm: "Telemetry channel names", unit: "Telemetry units", eqns: "Telemetry scaling", bits: "Telemetry bit labels"};
+
+// PARM./UNIT./EQNS./BITS. definitions, in words.
+function telemetrySetupText(packet) {
+  const kind = (packet.message_kind || "").slice("telemetry-".length);
+  const body = (packet.text || "").replace(/^[A-Z]{4}\./, "");
+  const list = body.split(",").map((s) => s.trim()).filter(Boolean);
+  if (kind === "eqns") return `Scaling for ${Math.floor(list.length / 3)} channel${list.length >= 6 ? "s" : ""}: ${body}`;
+  if (kind === "bits") return `Bit sense ${list[0] || "?"}${body.includes(",") ? ` · project: ${body.slice(body.indexOf(",") + 1).trim()}` : ""}`;
+  return list.join(" · ") || "-";
+}
+
+function isTelemetrySetup(packet) {
+  return (packet.message_kind || "").startsWith("telemetry-");
+}
+
 function packetPayload(packet) {
+  if (isTelemetrySetup(packet)) return telemetrySetupText(packet);
   if (packet.category === "message") {
     if (packet.message_kind === "ack" || packet.message_kind === "rej") {
       return `${packet.message_kind.toUpperCase()} ${packet.message_id || ""}`.trim();
@@ -85,8 +118,8 @@ function packetExtensions(packet) {
   const items = [];
   if (packet.object_name) items.push(packet.object_alive === false ? "object killed" : "object live");
   if (packet.item_name) items.push(packet.item_alive === false ? "item killed" : "item live");
-  if (packet.altitude_ft != null) items.push(`alt ${packet.altitude_ft} ft`);
-  if (packet.range_miles != null) items.push(`range ${packet.range_miles} mi`);
+  if (packet.altitude_ft != null) items.push(`alt ${U.feet(packet.altitude_ft)}`);
+  if (packet.range_miles != null) items.push(`range ${U.dist(packet.range_miles)}`);
   if (packet.phg) {
     const phg = packet.phg;
     items.push(`${phg.raw || "PHG"} ${phg.power_watts}W ${phg.height_ft}ft ${phg.gain_db}dB ${phg.directivity_degrees}deg`);
@@ -146,525 +179,605 @@ function packetKey(packet) {
   return `${packet.received_at}|${packet.source}|${packet.info}`;
 }
 
-function formatDetailValue(value) {
-  if (value == null || value === "") return "-";
-  if (Array.isArray(value)) return value.length ? value.join(", ") : "-";
-  if (typeof value === "object") return Object.keys(value).length ? JSON.stringify(value) : "-";
-  return String(value);
-}
 
-function showPacketDetail(packet) {
-  const detail = document.getElementById("packet-detail");
-  if (!detail) return;
-  detail.replaceChildren();
-  if (!packet) {
-    const dt = document.createElement("dt");
-    const dd = document.createElement("dd");
-    dt.textContent = "Packet";
-    dd.textContent = "No APRS activity matches the current filters.";
-    detail.appendChild(dt);
-    detail.appendChild(dd);
-    return;
-  }
-  const rows = [
-    ["Received", formatTime(packet.received_at)],
-    ["Source", packet.source],
-    ["Destination", packet.destination],
-    ["Path", packetPath(packet)],
-    ["Channel", packet.channel],
-    ["Data Type", `${packet.category || "other"} (${packet.type_code || "-"})`],
-    ["Symbol", packetSymbol(packet)],
-    ["Position", packetPosition(packet)],
-    ["Course/Speed", packet.course == null ? "" : `${packet.course} / ${packet.speed || 0} kt`],
-    ["Altitude", packet.altitude_ft == null ? "" : `${packet.altitude_ft} ft`],
-    ["Range", packet.range_miles == null ? "" : `${packet.range_miles} mi`],
-    ["PHG", packet.phg],
-    ["Extensions", packetExtensions(packet)],
-    ["Addressee", packet.addressee],
-    ["Message Kind", packet.message_kind],
-    ["Message ID", packet.message_id],
-    ["Object", packet.object_name],
-    ["Item", packet.item_name],
-    ["Weather", renderWeather(packet.weather)],
-    ["Payload", packetPayload(packet)],
-    ["Raw Comment", packet.comment],
-  ];
-  for (const [label, value] of rows) {
-    const dt = document.createElement("dt");
-    const dd = document.createElement("dd");
-    dt.textContent = label;
-    dd.textContent = formatDetailValue(value);
-    dd.title = aprsSentence(packet);
-    detail.appendChild(dt);
-    detail.appendChild(dd);
-  }
-}
-
-let latestActivity = null;
-let selectedPacketKey = "";
-const pagination = {
-  activity: {page: 0, size: 25},
-  station: {page: 0, size: 25},
-  message: {page: 0, size: 10},
-};
-
-function filterValue(id) {
-  const element = document.getElementById(id);
-  return element ? element.value.trim() : "";
-}
-
-function distanceKm(aLat, aLon, bLat, bLon) {
-  const toRad = (value) => value * Math.PI / 180;
-  const earthKm = 6371;
-  const dLat = toRad(bLat - aLat);
-  const dLon = toRad(bLon - aLon);
-  const lat1 = toRad(aLat);
-  const lat2 = toRad(bLat);
-  const h = Math.sin(dLat / 2) ** 2
-    + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
-  return 2 * earthKm * Math.asin(Math.sqrt(h));
-}
-
-function packetMatchesFilters(packet, node) {
-  const source = filterValue("activity-filter-source").toUpperCase();
-  const type = filterValue("activity-filter-type");
-  const path = filterValue("activity-filter-path").toUpperCase();
-  const symbol = filterValue("activity-filter-symbol");
-  const channel = filterValue("activity-filter-channel");
-  const packetClass = filterValue("activity-filter-class");
-  const range = Number.parseFloat(filterValue("activity-filter-range"));
-
-  if (source && !packet.source.toUpperCase().includes(source)) return false;
-  if (type && packet.category !== type) return false;
-  if (path && !packetPath(packet).toUpperCase().includes(path)) return false;
-  if (symbol && packetSymbol(packet) !== symbol) return false;
-  if (channel && packet.channel !== channel) return false;
-  if (packetClass === "positioned" && (packet.latitude == null || packet.longitude == null)) return false;
-  if (packetClass === "weather" && !packet.weather) return false;
-  if (packetClass === "object-item" && !["object", "item"].includes(packet.category)) return false;
-  if (packetClass === "message" && packet.category !== "message") return false;
-  if (!Number.isNaN(range) && range > 0) {
-    if (packet.latitude == null || packet.longitude == null || node.latitude == null || node.longitude == null) {
-      return false;
-    }
-    if (distanceKm(node.latitude, node.longitude, packet.latitude, packet.longitude) > range) {
-      return false;
-    }
-  }
+// ---------------------------------------------------------------------------
+// APRS symbols (hessu/aprs-symbols sprite sheets: 16 x 6 grid, index = code - 33)
+// ---------------------------------------------------------------------------
+function spriteCell(el, sheet, code, size) {
+  const idx = code.charCodeAt(0) - 33;
+  if (idx < 0 || idx > 93) return false;
+  el.style.backgroundImage = `image-set(url(/aprs-symbols/aprs-symbols-24-${sheet}.png) 1x, url(/aprs-symbols/aprs-symbols-48-${sheet}.png) 2x)`;
+  el.style.backgroundSize = `${16 * size}px ${6 * size}px`;
+  el.style.backgroundPosition = `-${(idx % 16) * size}px -${Math.floor(idx / 16) * size}px`;
   return true;
 }
 
-function updateTypeFilterOptions(packets) {
-  const select = document.getElementById("activity-filter-type");
-  if (!select) return;
-  const current = select.value;
-  const types = [...new Set(packets.map((packet) => packet.category).filter(Boolean))].sort();
-  select.replaceChildren();
-  const all = document.createElement("option");
-  all.value = "";
-  all.textContent = "All types";
-  select.appendChild(all);
-  for (const type of types) {
-    const option = document.createElement("option");
-    option.value = type;
-    option.textContent = type;
-    select.appendChild(option);
+function symbolSprite(item, size = 24) {
+  const el = document.createElement("span");
+  el.className = "aprs-sym";
+  el.style.width = el.style.height = `${size}px`;
+  const table = item.symbol_table || "";
+  const code = item.symbol_code || "";
+  if (!code || !spriteCell(el, table === "/" ? 0 : 1, code, size)) {
+    el.classList.add("none");
+    return el;
   }
-  select.value = types.includes(current) ? current : "";
-}
-
-function filteredActivityPackets() {
-  if (!latestActivity) return [];
-  return (latestActivity.packets || []).filter((packet) => packetMatchesFilters(packet, latestActivity.node || {}));
-}
-
-function pageRows(kind, rows) {
-  const state = pagination[kind];
-  if (!state) return rows;
-  const totalPages = Math.max(1, Math.ceil(rows.length / state.size));
-  state.page = Math.min(Math.max(0, state.page), totalPages - 1);
-  return rows.slice(state.page * state.size, state.page * state.size + state.size);
-}
-
-function updatePagination(kind, total) {
-  const state = pagination[kind];
-  if (!state) return;
-  const totalPages = Math.max(1, Math.ceil(total / state.size));
-  state.page = Math.min(Math.max(0, state.page), totalPages - 1);
-  const start = total === 0 ? 0 : state.page * state.size + 1;
-  const end = Math.min(total, (state.page + 1) * state.size);
-  const info = document.getElementById(`${kind}-page-info`);
-  const prev = document.getElementById(`${kind}-page-prev`);
-  const next = document.getElementById(`${kind}-page-next`);
-  const size = document.getElementById(`${kind}-page-size`);
-  if (info) info.textContent = `${start}-${end} of ${total}`;
-  if (prev) prev.disabled = state.page <= 0;
-  if (next) next.disabled = state.page >= totalPages - 1;
-  if (size && String(state.size) !== size.value) size.value = String(state.size);
-}
-
-function renderFilteredActivity() {
-  const packets = filteredActivityPackets();
-  renderActivity(packets);
-}
-
-function renderStationHistory(packets) {
-  const body = document.getElementById("station-history");
-  body.replaceChildren();
-  if (!packets.length) {
-    const row = document.createElement("tr");
-    const cell = document.createElement("td");
-    cell.colSpan = 5;
-    cell.textContent = "No packet history for this station.";
-    row.appendChild(cell);
-    body.appendChild(row);
-    return;
+  if (table && table !== "/" && table !== "\\") {
+    const overlay = document.createElement("span");
+    overlay.className = "aprs-sym-overlay";
+    if (spriteCell(overlay, 2, table, size)) el.appendChild(overlay);
   }
-  for (const packet of packets) {
-    const row = document.createElement("tr");
-    const values = [
-      formatTime(packet.received_at),
-      packet.category,
-      packetPayload(packet),
-      packetPath(packet),
-      packet.channel,
-    ];
-    for (const value of values) {
-      const cell = document.createElement("td");
-      cell.textContent = value || "-";
-      row.appendChild(cell);
+  el.title = `${symbolName(item) || "Symbol"} (${table}${code})`;
+  return el;
+}
+
+// ---------------------------------------------------------------------------
+// Plain-language helpers
+// ---------------------------------------------------------------------------
+const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+const compass = (deg) => COMPASS[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
+const ktToMph = (kt) => kt * 1.15078;
+let NODE = null;
+
+// ---------------------------------------------------------------------------
+// Units (Imperial / Metric), remembered per browser
+// ---------------------------------------------------------------------------
+let METRIC = localStorage.getItem("pyaprs_units") === "metric";
+const U = {
+  dist(mi) {
+    const v = METRIC ? mi * 1.609344 : mi;
+    return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${METRIC ? "km" : "mi"}`;
+  },
+  speedMph(mph) { return METRIC ? `${Math.round(mph * 1.609344)} km/h` : `${Math.round(mph)} mph`; },
+  tempF(f) { return METRIC ? `${Math.round((f - 32) * 5 / 9)}°C` : `${Math.round(f)}°F`; },
+  feet(ft) { return METRIC ? `${Math.round(ft * 0.3048).toLocaleString()} m` : `${Math.round(ft).toLocaleString()} ft`; },
+  mb(mb) { return METRIC ? `${Number(mb).toFixed(1)} hPa` : `${(mb * 0.02953).toFixed(2)} inHg`; },
+  rainIn(inches) { return METRIC ? `${Math.round(inches * 25.4)} mm` : `${Number(inches).toFixed(2)}"`; },
+};
+
+function distanceFromNode(item) {
+  if (!NODE || NODE.latitude == null || item.latitude == null || item.longitude == null) return null;
+  const rad = Math.PI / 180;
+  const lat1 = NODE.latitude * rad, lat2 = item.latitude * rad;
+  const dLat = lat2 - lat1, dLon = (item.longitude - NODE.longitude) * rad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  const miles = 3958.8 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const y = Math.sin(dLon) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+  const bearing = (Math.atan2(y, x) / rad + 360) % 360;
+  return {miles, bearing};
+}
+
+function distanceText(item, long = false) {
+  const d = distanceFromNode(item);
+  if (!d) return "";
+  if (d.miles < 0.3) return long ? "right here" : "here";
+  return long ? `${U.dist(d.miles)} ${compass(d.bearing)} of this node` : `${U.dist(d.miles)} ${compass(d.bearing)}`;
+}
+
+function timeAgo(value) {
+  const then = new Date(value).getTime();
+  if (Number.isNaN(then)) return "";
+  const s = Math.max(0, Math.round((Date.now() - then) / 1000));
+  if (s < 45) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+
+const viaLabel = (channel) => (channel === "rf" ? "RF" : channel === "aprs-is" ? "APRS-IS" : channel || "");
+
+function weatherText(wx, long = false) {
+  if (!wx) return "";
+  const parts = [];
+  if (wx.temperature_f != null) parts.push(U.tempF(wx.temperature_f));
+  if (wx.humidity != null) parts.push(`${Math.round(wx.humidity)}%${long ? " humidity" : ""}`);
+  if (wx.wind_speed != null || wx.wind_direction != null) {
+    const speed = wx.wind_speed == null ? "" : ` ${U.speedMph(wx.wind_speed)}`;
+    const dir = wx.wind_direction == null ? "" : ` ${compass(wx.wind_direction)}`;
+    const gust = wx.wind_gust ? `, gusting ${U.speedMph(wx.wind_gust)}` : "";
+    parts.push(`wind${dir}${speed}${gust}`);
+  } else if (wx.wind_gust != null) {
+    parts.push(`gusts ${U.speedMph(wx.wind_gust)}`);
+  }
+  if (long && wx.pressure != null) parts.push(U.mb(wx.pressure));
+  if (long && wx.rain_since_midnight) parts.push(`${U.rainIn(wx.rain_since_midnight)} rain today`);
+  return parts.join(" · ");
+}
+
+function motionText(item) {
+  if (!item.speed || item.weather) return "";
+  const mph = ktToMph(item.speed);
+  if (mph < 1) return "";
+  return `${U.speedMph(mph)} ${item.course ? compass(item.course) : ""}`.trim();
+}
+
+function phgText(phg) {
+  if (!phg) return "";
+  const dir = phg.directivity_degrees ? `, beamed ${compass(phg.directivity_degrees)}` : "";
+  return `${phg.power_watts} W, antenna ${U.feet(phg.height_ft)} up, ${phg.gain_db} dB gain${dir}`;
+}
+
+function cleanComment(item) {
+  if (item.weather) return "";
+  let text = packetPayload(item);
+  if (!text || text === "-") return "";
+  // Base-91 telemetry (|ss1122|) and DAO (!W..!) blocks are machine data, not comment text.
+  text = text.replace(/\|[!-{]{4,}\|/g, "").replace(/![\x21-\x7b]{3}!/g, "").replace(/\|\S?$/, "").replace(/\s{2,}/g, " ").trim();
+  return text;
+}
+
+function keyFact(item) {
+  if (isTelemetrySetup(item)) return TELEMETRY_SETUP[item.message_kind.slice(10)] || "Telemetry setup";
+  if (item.weather) return weatherText(item.weather);
+  const motion = motionText(item);
+  if (motion) return motion;
+  if (item.altitude_ft) return U.feet(item.altitude_ft);
+  if (item.phg) return `${item.phg.power_watts} W · ${U.feet(item.phg.height_ft)}`;
+  return "";
+}
+
+// ---------------------------------------------------------------------------
+// Header, summary and status
+// ---------------------------------------------------------------------------
+function setChip(id, state, label, title) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.className = `status-chip ${state}`;
+  el.textContent = label;
+  if (title) el.title = title;
+}
+
+function showHealthError(message) {
+  const el = document.getElementById("health");
+  el.textContent = message;
+  el.classList.toggle("hidden", !message);
+  document.getElementById("live-pill").classList.toggle("dead", Boolean(message));
+  setText("live-label", message ? "OFFLINE" : "LIVE");
+}
+
+function ovBlock(label, value, sub, title) {
+  const box = el("div", "ov-block");
+  box.title = [label, value, sub, title].filter(Boolean).join("\n");
+  box.append(el("span", "ov-label", label), el("span", "ov-value", value), el("span", "ov-sub", sub || ""));
+  return box;
+}
+
+function renderOverview(activity) {
+  const stats = activity.stats || {};
+  const n = (v) => (v == null ? "–" : String(v));
+  const igate = (activity.aprs.aprs_is_receiver || {}).igate;
+  const box = document.getElementById("overview");
+  box.replaceChildren(el("div", "ov-title", "This node · click any station for its details"));
+  const grid = el("div", "ov-grid");
+  grid.append(ovBlock("Stations, 1 h", n(stats.stations_1h), `${n(stats.stations_24h)} in 24 h · ${n(stats.positioned_stations)} mapped`, `${n(stats.stations_10m)} in the last 10 minutes`));
+  grid.append(ovBlock("Heard on RF, 1 h", n(stats.rf_stations_1h), `${n(stats.rf_packets_1h)} packets · 24 h: ${n(stats.rf_stations_24h)}`));
+  grid.append(ovBlock("Last RF", stats.last_rf ? stats.last_rf.call : "None yet", stats.last_rf ? timeAgo(stats.last_rf.at) : "nothing decoded on RF in 24 h"));
+  grid.append(ovBlock("Farthest RF, 24 h", stats.farthest_rf ? stats.farthest_rf.call : "–", stats.farthest_rf ? `${U.dist(stats.farthest_rf.km * 0.621371)} from here` : "no positioned RF station yet"));
+  grid.append(ovBlock("APRS-IS, 1 h", n(stats.is_stations_1h), `${n(stats.is_packets_1h)} packets`, `${n(stats.messages_24h)} messages in 24 h`));
+  grid.append(ovBlock("iGate", igate ? `↑${n(igate.uploaded)} ↓${n(igate.gated_to_rf)}` : "Off", igate ? "up to IS / down to RF" : "not gating"));
+  const wx = activity.weather;
+  if (wx && wx.enabled) {
+    const o = wx.observation;
+    grid.append(ovBlock("Local weather", o && o.temperature_f != null ? U.tempF(o.temperature_f) : "Waiting",
+      o ? weatherText({humidity: o.humidity, wind_direction: o.wind_direction, wind_speed: o.wind_speed_mph, wind_gust: o.wind_gust_mph}) : (wx.last_error || ""),
+      o && o.pressure_mb ? `${U.mb(o.pressure_mb)}, from ${wx.provider || "the weather service"}` : ""));
+  }
+  const beacon = activity.aprs.beacon || {};
+  const every = Math.round((activity.beacon_interval_seconds || 0) / 60);
+  let bValue = "Off", bSub = "beaconing disabled";
+  if (beacon.enabled && !activity.aprs.safety.rf_transmit_enabled) { bValue = "Held"; bSub = "transmitting is turned off"; }
+  else if (beacon.enabled && beacon.last_frame_at) { bValue = timeAgo(beacon.last_frame_at); bSub = `every ${every} min`; }
+  else if (beacon.enabled) { bValue = "Pending"; bSub = `every ${every} min`; }
+  grid.append(ovBlock("Our beacon", bValue, bSub));
+  box.append(grid);
+}
+
+function renderStatus(activity) {
+  NODE = activity.node;
+  setText("hdr-call", activity.node.call || "");
+  document.title = `${activity.node.call ? `${activity.node.call} ` : ""}pyAPRS`;
+  const rx = activity.aprs.receiver || {};
+  const isRx = activity.aprs.aprs_is_receiver || {};
+  const recv = activity.aprs.receive;
+  setChip("pill-rf", recv === "connected" ? "ok" : recv === "enabled" ? "warn" : "off", `RF: ${recv === "connected" ? "receiving" : recv}`,
+    `Since start: ${rx.frames_received ?? 0} frames, ${rx.packets_received ?? 0} packets, ${rx.decode_errors ?? 0} undecodable.`);
+  const is = activity.aprs.aprs_is;
+  setChip("pill-aprs-is", is === "connected" ? (isRx.verified === false ? "warn" : "ok") : is === "enabled" ? "warn" : "off",
+    `APRS-IS: ${is === "connected" ? (isRx.verified === false ? "unverified" : "connected") : is}`,
+    `Since start: ${isRx.packets_received ?? 0} packets, ${isRx.reconnects ?? 0} reconnects.`);
+  const igate = isRx.igate;
+  setChip("pill-igate", igate ? (igate.aprs_is_connected ? "ok" : "warn") : "off", `iGate: ${igate ? (igate.aprs_is_connected ? "active" : "waiting") : "off"}`);
+  const name = /^pyAPRS( APRS)? Node$/i.test(activity.node.name || "") ? "" : activity.node.name;
+  const up = activity.started_at ? `up ${timeAgo(activity.started_at).replace(" ago", "")}` : "";
+  setText("node-line", [activity.node.call, name, activity.node.locator, up].filter(Boolean).join(" · "));
+  setText("app-version", `pyAPRS ${activity.version}`);
+  const at = (activity.packets || []).map((p) => p.received_at).filter(Boolean).sort().pop();
+  if (at) setText("last-packet-time", `Last packet ${new Date(at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}`);
+}
+
+// ---------------------------------------------------------------------------
+// Feed
+// ---------------------------------------------------------------------------
+const feed = {filter: "all", raw: false, search: "", limit: 50};
+let latestActivity = null;
+let selectedCall = "";
+
+function feedItems() {
+  const a = latestActivity;
+  if (!a) return [];
+  if (feed.filter === "messages") return a.aprs_is_messages || [];
+  let items = feed.raw ? (a.packets || []) : [...(a.map_stations || [])].sort((x, y) => String(y.last_heard).localeCompare(String(x.last_heard)));
+  const q = feed.search.trim().toUpperCase();
+  return items.filter((it) => {
+    if (q && !`${it.call || it.source} ${it.object_name || ""} ${it.item_name || ""}`.toUpperCase().includes(q)) return false;
+    switch (feed.filter) {
+      case "rf": return it.channel === "rf";
+      case "weather": return Boolean(it.weather) || it.symbol_code === "_";
+      case "moving": return Boolean(motionText(it));
+      case "objects": return Boolean(it.object_name || it.item_name);
+      default: return true;
     }
-    body.appendChild(row);
-  }
+  });
 }
 
-async function showStationDetail(station) {
-  const detail = document.getElementById("station-detail");
-  detail.replaceChildren();
+function feedRow(item) {
+  const call = item.call || item.source;
+  const row = document.createElement("div");
+  row.className = "feed-row";
+  if (call === selectedCall) row.classList.add("selected");
+  row.tabIndex = 0;
+  row.title = item.info ? aprsSentence({...item, source: call}) : "";
+  row.append(symbolSprite(item));
+
+  const main = document.createElement("div");
+  main.className = "feed-main";
+  const line = document.createElement("div");
+  line.className = "feed-line";
+  const b = document.createElement("strong");
+  b.textContent = call;
+  line.append(b);
+  const entity = item.object_name || item.item_name;
+  if (entity) {
+    const obj = document.createElement("span");
+    obj.className = "entity-tag";
+    obj.textContent = entity;
+    line.append(obj);
+  }
+  if (item.category === "message") {
+    const to = document.createElement("span");
+    to.className = "feed-what";
+    to.textContent = `→ ${item.addressee}`;
+    line.append(to);
+  } else {
+    const what = symbolName(item);
+    if (what) {
+      const w = document.createElement("span");
+      w.className = "feed-what";
+      w.textContent = what;
+      line.append(w);
+    }
+  }
+  const fact = item.category === "message" ? packetPayload(item) : keyFact(item);
+  if (fact) {
+    const f = document.createElement("span");
+    f.className = "feed-fact";
+    f.textContent = fact;
+    line.append(f);
+  }
+  main.append(line);
+  const comment = item.category === "message" ? "" : cleanComment(item);
+  if (comment) {
+    const c = document.createElement("div");
+    c.className = "feed-comment";
+    c.textContent = comment;
+    main.append(c);
+  }
+  row.append(main);
+
+  const meta = document.createElement("div");
+  meta.className = "feed-meta";
+  const dist = distanceText(item);
+  if (dist) meta.append(Object.assign(document.createElement("span"), {textContent: dist}));
+  meta.append(Object.assign(document.createElement("span"), {textContent: timeAgo(item.last_heard || item.received_at)}));
+  const via = document.createElement("span");
+  via.className = `via ${item.channel === "rf" ? "rf" : ""}`;
+  via.textContent = item.channel === "rf" ? "RF" : "IS";
+  via.title = item.channel === "rf" ? "Heard directly on the radio" : "Received from APRS-IS";
+  meta.append(via);
+  row.append(meta);
+
+  const open = () => showStation(call, item);
+  row.addEventListener("click", open);
+  row.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+  return row;
+}
+
+function renderFeed() {
+  const list = document.getElementById("feed-list");
+  const items = feedItems();
+  list.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement("div");
+    empty.className = "feed-empty";
+    empty.textContent = feed.filter === "messages" ? "No APRS messages seen yet." : "Nothing matches.";
+    list.append(empty);
+  }
+  for (const item of items.slice(0, feed.limit)) list.append(feedRow(item));
+  const noun = feed.filter === "messages" ? "messages" : feed.raw ? "packets" : "stations";
+  setText("feed-count", `${Math.min(items.length, feed.limit)} of ${items.length} ${noun}`);
+  document.getElementById("feed-more").hidden = items.length <= feed.limit;
+}
+
+function setupFeed() {
+  document.getElementById("feed-filters").addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (!chip) return;
+    feed.filter = chip.dataset.filter;
+    feed.limit = 50;
+    document.querySelectorAll("#feed-filters .chip").forEach((c) => c.classList.toggle("active", c === chip));
+    document.getElementById("feed-raw").disabled = feed.filter === "messages";
+    renderFeed();
+  });
+  document.getElementById("feed-raw").addEventListener("change", (e) => { feed.raw = e.target.checked; feed.limit = 50; renderFeed(); });
+  document.getElementById("feed-search").addEventListener("input", (e) => { feed.search = e.target.value; renderFeed(); });
+  document.getElementById("feed-more").addEventListener("click", () => { feed.limit += 50; renderFeed(); });
+}
+
+// ---------------------------------------------------------------------------
+// Detail panel: one place for everything about a station and its packets
+// ---------------------------------------------------------------------------
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function packetFields(p) {
+  const rows = [
+    ["From", `${p.source} to ${p.destination}`],
+    ["Path", packetPath(p) || "direct"],
+    ["Via", viaLabel(p.channel)],
+    ["Type", `${p.category || "other"} (${p.type_code || "?"})`],
+    ["Symbol", p.symbol_code ? `${symbolName(p) || "?"} (${p.symbol_table}${p.symbol_code})` : ""],
+    ["Position", packetPosition(p) === "-" ? "" : `${packetPosition(p)}${distanceText(p) ? ` · ${distanceText(p)}` : ""}`],
+    ["Moving", motionText(p)],
+    ["Altitude", p.altitude_ft == null ? "" : U.feet(p.altitude_ft)],
+    ["Station", phgText(p.phg)],
+    ["Range", p.range_miles == null ? "" : U.dist(p.range_miles)],
+    ["Weather", weatherText(p.weather, true)],
+    ["Message", p.category === "message" ? `to ${p.addressee}: ${packetPayload(p)}${p.message_id ? ` (id ${p.message_id})` : ""}` : ""],
+    ["Object", p.object_name ? `${p.object_name}${p.object_alive === false ? " (killed)" : ""}` : ""],
+    ["Item", p.item_name ? `${p.item_name}${p.item_alive === false ? " (killed)" : ""}` : ""],
+    ["Comment", p.category === "message" ? "" : cleanComment(p)],
+  ];
+  const dl = el("dl", "fields");
+  for (const [label, value] of rows) {
+    if (!value) continue;
+    dl.append(el("dt", "", label), el("dd", "", value));
+  }
+  return dl;
+}
+
+function summarySentence(st) {
+  const name = symbolName(st) || "Station";
+  const where = distanceText(st, true);
+  const bits = [`${name}${where ? `, ${where}` : ""}.`];
+  bits.push(`Last heard ${timeAgo(st.last_heard || st.received_at)} via ${viaLabel(st.channel)}${st.packets ? ` (${st.packets} packets)` : ""}.`);
+  const motion = motionText(st);
+  if (motion) bits.push(`Moving ${motion}.`);
+  if (st.phg) bits.push(`Runs ${phgText(st.phg)}.`);
+  if (st.altitude_ft) bits.push(`At ${U.feet(st.altitude_ft)}.`);
+  return bits.join(" ");
+}
+
+function weatherTiles(wx) {
+  const tiles = [
+    ["Temperature", wx.temperature_f == null ? null : U.tempF(wx.temperature_f)],
+    ["Humidity", wx.humidity == null ? null : `${Math.round(wx.humidity)}%`],
+    ["Wind", wx.wind_speed == null ? null : `${wx.wind_direction == null ? "" : compass(wx.wind_direction) + " "}${U.speedMph(wx.wind_speed)}`],
+    ["Gusts", wx.wind_gust == null ? null : U.speedMph(wx.wind_gust)],
+    ["Pressure", wx.pressure == null ? null : U.mb(wx.pressure)],
+    ["Rain today", wx.rain_since_midnight == null ? null : U.rainIn(wx.rain_since_midnight)],
+  ].filter(([, v]) => v != null);
+  const box = el("div", "wx-tiles");
+  for (const [label, value] of tiles) {
+    const t = el("div", "wx-tile");
+    t.append(el("span", "wx-value", value), el("span", "wx-label", label));
+    box.append(t);
+  }
+  return box;
+}
+
+async function showStation(call, hint) {
+  selectedCall = call;
+  document.getElementById("overview").hidden = true;
+  document.getElementById("station-view").hidden = false;
+  document.getElementById("detail").scrollTop = 0;
+  const body = document.getElementById("detail-body");
+  let station = hint ? {...hint, call} : {call};
   let packets = [];
   try {
-    const data = await api(`/api/stations/${encodeURIComponent(station.call)}`);
+    const data = await api(`/api/stations/${encodeURIComponent(call)}`);
     station = data.station || station;
     packets = data.packets || [];
-  } catch (error) {
-    packets = [];
-  }
-  const rows = [
-    ["Station", station.call],
-    ["Last Heard", formatTime(station.last_heard)],
-    ["Channel", station.channel],
-    ["Position", station.latitude == null ? "-" : `${station.latitude.toFixed(5)}, ${station.longitude.toFixed(5)}`],
-    ["Symbol", `${station.symbol_table || ""}${station.symbol_code || ""}`],
-    ["Course/Speed", station.course == null ? "-" : `${station.course} / ${station.speed || 0} kt`],
-    ["Altitude", station.altitude_ft == null ? "-" : `${station.altitude_ft} ft`],
-    ["Range", station.range_miles == null ? "-" : `${station.range_miles} mi`],
-    ["PHG", station.phg],
-    ["Extensions", packetExtensions(station)],
-    ["Weather", renderWeather(station.weather)],
-    ["Packets", String(station.packets)],
-    ["Path", packetPath(station)],
-    ["Payload", packetPayload(station)],
-    ["Raw Comment", station.comment],
+  } catch (_) { /* station may have no history yet */ }
+  if (selectedCall !== call) return;
+
+  body.replaceChildren();
+  const head = el("div", "detail-head");
+  head.append(symbolSprite(station, 48));
+  const titles = el("div");
+  titles.append(el("h2", "", station.call || call));
+  const entity = station.object_name || station.item_name;
+  titles.append(el("div", "detail-sub", [entity, symbolName(station)].filter(Boolean).join(" · ") || "Station"));
+  head.append(titles);
+  body.append(head);
+  body.append(el("p", "detail-summary", summarySentence(station)));
+  if (station.weather) body.append(weatherTiles(station.weather));
+  const comment = cleanComment(station);
+  if (comment) body.append(el("p", "detail-comment", comment));
+
+  const facts = el("dl", "fields facts");
+  const factRows = [
+    ["Position", packetPosition(station) === "-" ? "" : packetPosition(station)],
+    ["Last heard", station.last_heard ? `${formatTime(station.last_heard)} (${timeAgo(station.last_heard)})` : ""],
+    ["Path", packetPath(station) || ""],
   ];
-  for (const [label, value] of rows) {
-    const dt = document.createElement("dt");
-    const dd = document.createElement("dd");
-    dt.textContent = label;
-    dd.textContent = value || "-";
-    detail.appendChild(dt);
-    detail.appendChild(dd);
+  for (const [label, value] of factRows) if (value) facts.append(el("dt", "", label), el("dd", "", value));
+  body.append(facts);
+
+  if (station.latitude != null && leafletMap) {
+    const zoom = el("button", "tool-btn", "Show on map");
+    zoom.type = "button";
+    zoom.addEventListener("click", () => leafletMap.setView([station.latitude, station.longitude], Math.max(leafletMap.getZoom(), 12)));
+    body.append(zoom);
   }
-  renderStationHistory(packets);
+
+  body.append(el("h3", "detail-h3", packets.length ? `Recent packets (${packets.length})` : "No packets stored for this station yet"));
+  packets.slice(0, 25).forEach((p, i) => {
+    const d = el("details", "pkt");
+    if (i === 0) d.open = true;
+    const sum = el("summary");
+    sum.append(el("span", "pkt-time", formatTime(p.received_at)), el("span", "pkt-kind", `${p.category || "other"} · ${p.channel === "rf" ? "RF" : "IS"}`));
+    const text = p.weather ? weatherText(p.weather) : (p.category === "message" ? `→ ${p.addressee}: ${packetPayload(p)}` : cleanComment(p));
+    if (text) sum.append(el("span", "pkt-text", text));
+    d.append(sum, packetFields(p), el("code", "pkt-raw", aprsSentence(p)));
+    body.append(d);
+  });
+  renderFeed();
 }
 
-function renderActivity(packets) {
-  const body = document.getElementById("activity-body");
-  body.replaceChildren();
-  updatePagination("activity", packets.length);
-  const visiblePackets = pageRows("activity", packets);
-  if (!packets.length) {
-    const row = document.createElement("tr");
-    const cell = document.createElement("td");
-    cell.colSpan = 10;
-    cell.textContent = "No local APRS activity heard yet.";
-    row.appendChild(cell);
-    body.appendChild(row);
-    showPacketDetail(null);
-    return;
-  }
-  const selected = packets.find((packet) => packetKey(packet) === selectedPacketKey) || visiblePackets[0] || packets[0];
-  selectedPacketKey = packetKey(selected);
-  for (const packet of visiblePackets) {
-    const row = document.createElement("tr");
-    row.className = "clickable-row";
-    if (packetKey(packet) === selectedPacketKey) row.classList.add("selected-row");
-    row.title = aprsSentence(packet);
-    row.addEventListener("click", () => {
-      selectedPacketKey = packetKey(packet);
-      renderActivity(packets);
-    });
-    const values = [
-      formatTime(packet.received_at),
-      packet.source,
-      packetEntity(packet),
-      packet.destination,
-      packetPath(packet),
-      packet.category,
-      packetSymbol(packet),
-      packetPosition(packet),
-      packetPayload(packet),
-      packet.channel || (packet.port == null ? "-" : `port ${packet.port}`),
-    ];
-    for (const [index, value] of values.entries()) {
-      const cell = document.createElement("td");
-      cell.textContent = value || "-";
-      cell.title = aprsSentence(packet);
-      if (index === 8) cell.className = "payload-cell";
-      row.appendChild(cell);
-    }
-    body.appendChild(row);
-  }
-  showPacketDetail(selected);
+function closeDetail() {
+  selectedCall = "";
+  document.getElementById("station-view").hidden = true;
+  document.getElementById("overview").hidden = false;
+  renderFeed();
 }
 
-function renderMessages(messages) {
-  const body = document.getElementById("message-body");
-  body.replaceChildren();
-  updatePagination("message", messages.length);
-  const visibleMessages = pageRows("message", messages);
-  if (!messages.length) {
-    const row = document.createElement("tr");
-    const cell = document.createElement("td");
-    cell.colSpan = 7;
-    cell.textContent = "No APRS-IS messages heard yet.";
-    row.appendChild(cell);
-    body.appendChild(row);
-    return;
-  }
-  for (const packet of visibleMessages) {
-    const row = document.createElement("tr");
-    const values = [
-      formatTime(packet.received_at),
-      packet.source,
-      packet.addressee,
-      packet.message_kind || "message",
-      packetPayload(packet),
-      packet.message_id,
-      packetPath(packet),
-    ];
-    for (const value of values) {
-      const cell = document.createElement("td");
-      cell.textContent = value || "-";
-      cell.title = aprsSentence(packet);
-      row.appendChild(cell);
-    }
-    body.appendChild(row);
-  }
-}
-
-function renderStations(stations) {
-  const body = document.getElementById("station-body");
-  body.replaceChildren();
-  updatePagination("station", stations.length);
-  const visibleStations = pageRows("station", stations);
-  if (!stations.length) {
-    const row = document.createElement("tr");
-    const cell = document.createElement("td");
-    cell.colSpan = 7;
-    cell.textContent = "No positioned stations yet.";
-    row.appendChild(cell);
-    body.appendChild(row);
-    return;
-  }
-  for (const station of visibleStations) {
-    const row = document.createElement("tr");
-    row.className = "clickable-row";
-    row.addEventListener("click", () => showStationDetail(station));
-    const values = [
-      station.call,
-      packetEntity(station),
-      formatTime(station.last_heard),
-      station.latitude == null ? "-" : station.latitude.toFixed(5),
-      station.longitude == null ? "-" : station.longitude.toFixed(5),
-      packetPayload(station),
-      station.channel,
-    ];
-    for (const [index, value] of values.entries()) {
-      const cell = document.createElement("td");
-      cell.textContent = value || "-";
-      if (index === 5) cell.className = "payload-cell";
-      row.appendChild(cell);
-    }
-    body.appendChild(row);
-  }
-}
-
+// ---------------------------------------------------------------------------
+// Map
+// ---------------------------------------------------------------------------
 let leafletMap = null;
-let leafletMarkers = [];
+const leafletMarkers = new Map();
+let leafletFitted = false;
 
-function renderGridMap(map, stations) {
-  map.replaceChildren();
-  if (!stations.length) {
-    const empty = document.createElement("div");
-    empty.className = "map-empty";
-    empty.textContent = "No positioned stations yet.";
-    map.appendChild(empty);
-    return;
+function stationIcon(station, offset = [0, 0]) {
+  const html = document.createElement("div");
+  html.className = "aprs-marker";
+  html.append(symbolSprite(station, 24), el("span", "aprs-marker-label", stationLabel(station)));
+  const [dx, dy] = offset;
+  return L.divIcon({html, className: "", iconSize: null, iconAnchor: [12 - dx, 12 - dy], popupAnchor: [dx, dy - 12]});
+}
+
+// Stations reporting the same spot are stacked a few pixels apart (in screen pixels,
+// so the spread is the same at every zoom) so each one can be clicked.
+function spreadOffsets(stations) {
+  const groups = new Map();
+  for (const st of stations) {
+    const spot = `${st.latitude.toFixed(4)},${st.longitude.toFixed(4)}`;
+    if (!groups.has(spot)) groups.set(spot, []);
+    groups.get(spot).push(st);
   }
-  const lats = stations.map((station) => station.latitude);
-  const lons = stations.map((station) => station.longitude);
-  const minLat = Math.min(...lats);
-  const maxLat = Math.max(...lats);
-  const minLon = Math.min(...lons);
-  const maxLon = Math.max(...lons);
-  const latSpan = Math.max(maxLat - minLat, 0.01);
-  const lonSpan = Math.max(maxLon - minLon, 0.01);
-  for (const station of stations) {
-    const marker = document.createElement("div");
-    marker.className = "map-marker";
-    marker.title = `${station.call} ${station.latitude}, ${station.longitude}`;
-    marker.style.left = `${((station.longitude - minLon) / lonSpan) * 90 + 5}%`;
-    marker.style.top = `${95 - (((station.latitude - minLat) / latSpan) * 90 + 5)}%`;
-    marker.textContent = station.call;
-    marker.addEventListener("click", () => showStationDetail(station));
-    map.appendChild(marker);
+  const offsets = new Map();
+  for (const members of groups.values()) {
+    if (members.length < 2) continue;
+    members.sort((a, b) => stationLabel(a).localeCompare(stationLabel(b)));
+    // A short vertical stack: icons stay 26 px apart and each label gets its own line.
+    members.forEach((st, i) => offsets.set(st, [0, Math.round((i - (members.length - 1) / 2) * 26)]));
   }
+  return offsets;
+}
+
+function fitMapToStations() {
+  const bounds = (latestActivity?.map_stations || []).map((s) => [s.latitude, s.longitude]);
+  if (!leafletMap || !bounds.length) return;
+  if (bounds.length === 1) leafletMap.setView(bounds[0], 11);
+  else leafletMap.fitBounds(bounds, {padding: [30, 30], maxZoom: 12});
+}
+
+function nodeLatLng() {
+  if (!NODE || !NODE.latitude || !NODE.longitude) return null;
+  return [NODE.latitude, NODE.longitude];
+}
+
+function centerOnNode() {
+  const at = nodeLatLng();
+  if (leafletMap && at) leafletMap.setView(at, 9);
 }
 
 function renderMap(stations) {
   const map = document.getElementById("station-map");
-  if (!window.L) {
-    renderGridMap(map, stations);
-    return;
-  }
-  if (!stations.length) {
-    if (leafletMap) {
-      leafletMarkers.forEach((marker) => marker.remove());
-      leafletMarkers = [];
-    } else {
-      renderGridMap(map, stations);
-    }
-    return;
-  }
+  if (!window.L || (!stations.length && !leafletMap && !nodeLatLng())) return;
   if (!leafletMap) {
     map.replaceChildren();
     leafletMap = L.map("station-map");
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: "&copy; OpenStreetMap contributors",
-    }).addTo(leafletMap);
+    const showLabels = () => map.classList.toggle("show-labels", leafletMap.getZoom() >= 11);
+    leafletMap.on("zoomend", showLabels);
+    leafletMap.whenReady(showLabels);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "&copy; OpenStreetMap contributors"}).addTo(leafletMap);
   }
-  leafletMarkers.forEach((marker) => marker.remove());
-  leafletMarkers = [];
-  const bounds = [];
+  const seen = new Set();
+  const offsets = spreadOffsets(stations);
   for (const station of stations) {
+    const key = `${station.call}|${station.object_name || station.item_name || ""}`;
+    seen.add(key);
     const latlng = [station.latitude, station.longitude];
-    bounds.push(latlng);
-    const marker = L.marker(latlng)
-      .addTo(leafletMap)
-      .bindPopup(`<strong>${station.call}</strong><br>${station.comment || station.info || ""}`);
-    marker.on("click", () => showStationDetail(station));
-    leafletMarkers.push(marker);
+    const offset = offsets.get(station) || [0, 0];
+    const symbolKey = `${station.symbol_table}${station.symbol_code}|${offset}`;
+    let marker = leafletMarkers.get(key);
+    if (marker) {
+      marker.setLatLng(latlng);
+      if (marker.symbolKey !== symbolKey) marker.setIcon(stationIcon(station, offset));
+    } else {
+      marker = L.marker(latlng, {icon: stationIcon(station, offset), title: stationLabel(station)}).addTo(leafletMap);
+      marker.on("click", () => showStation(marker.station.call, marker.station));
+      leafletMarkers.set(key, marker);
+    }
+    marker.station = station;
+    marker.symbolKey = symbolKey;
   }
-  if (bounds.length === 1) {
-    leafletMap.setView(bounds[0], 11);
-  } else {
-    leafletMap.fitBounds(bounds, {padding: [30, 30], maxZoom: 12});
+  for (const [key, marker] of leafletMarkers) {
+    if (!seen.has(key)) { marker.remove(); leafletMarkers.delete(key); }
+  }
+  if (!leafletFitted && (stations.length || nodeLatLng())) {
+    if (nodeLatLng()) centerOnNode(); else fitMapToStations();
+    leafletFitted = true;
   }
 }
 
+// ---------------------------------------------------------------------------
+// Refresh loop
+// ---------------------------------------------------------------------------
 async function loadActivity() {
   const activity = await api("/api/activity");
   latestActivity = activity;
-  setText("health", `Service online, version ${activity.version}`);
-  setText("public-node-call", activity.node.call);
-  setText("public-node-name", activity.node.name);
-  setText("public-node-locator", activity.node.locator);
-  setText("public-rf-state", activity.aprs.receive);
-  setText("public-frames", String(activity.aprs.receiver.frames_received));
-  setText("public-packets", String(activity.aprs.receiver.packets_received));
-  setText("public-stations", String(activity.aprs.heard.stations));
-  setText("public-aprs-is", activity.aprs.aprs_is);
-  updateTypeFilterOptions(activity.packets || []);
-  renderStations(activity.map_stations || []);
+  showHealthError("");
+  renderStatus(activity);
+  renderOverview(activity);
   renderMap(activity.map_stations || []);
-  renderMessages(activity.aprs_is_messages || []);
-  renderFilteredActivity();
+  renderFeed();
 }
 
-function setupActivityFilters() {
-  const ids = [
-    "activity-filter-source",
-    "activity-filter-type",
-    "activity-filter-path",
-    "activity-filter-symbol",
-    "activity-filter-channel",
-    "activity-filter-range",
-    "activity-filter-class",
-  ];
-  for (const id of ids) {
-    const element = document.getElementById(id);
-    if (!element) continue;
-    element.addEventListener("input", () => {
-      selectedPacketKey = "";
-      pagination.activity.page = 0;
-      renderFilteredActivity();
-    });
-    element.addEventListener("change", () => {
-      selectedPacketKey = "";
-      pagination.activity.page = 0;
-      renderFilteredActivity();
-    });
-  }
-  const reset = document.getElementById("activity-filter-reset");
-  if (reset) {
-    reset.addEventListener("click", () => {
-      for (const id of ids) {
-        const element = document.getElementById(id);
-        if (element) element.value = "";
-      }
-      selectedPacketKey = "";
-      pagination.activity.page = 0;
-      renderFilteredActivity();
-    });
-  }
-}
-
-function setupPagination() {
-  for (const kind of Object.keys(pagination)) {
-    const prev = document.getElementById(`${kind}-page-prev`);
-    const next = document.getElementById(`${kind}-page-next`);
-    const size = document.getElementById(`${kind}-page-size`);
-    const render = () => {
-      if (kind === "activity") renderFilteredActivity();
-      if (kind === "station") renderStations(latestActivity?.map_stations || []);
-      if (kind === "message") renderMessages(latestActivity?.aprs_is_messages || []);
-    };
-    if (prev) {
-      prev.addEventListener("click", () => {
-        pagination[kind].page = Math.max(0, pagination[kind].page - 1);
-        render();
-      });
-    }
-    if (next) {
-      next.addEventListener("click", () => {
-        pagination[kind].page += 1;
-        render();
-      });
-    }
-    if (size) {
-      size.addEventListener("change", () => {
-        pagination[kind].size = Number.parseInt(size.value, 10) || pagination[kind].size;
-        pagination[kind].page = 0;
-        render();
-      });
-    }
-  }
-}
-
-setupActivityFilters();
-setupPagination();
-loadActivity().catch((error) => setText("health", error.message));
-window.setInterval(() => {
-  loadActivity().catch((error) => setText("health", error.message));
-}, 5000);
+setupFeed();
+document.getElementById("map-fit").addEventListener("click", fitMapToStations);
+document.getElementById("map-node").addEventListener("click", centerOnNode);
+document.getElementById("detail-close").addEventListener("click", closeDetail);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && selectedCall) closeDetail(); });
+const unitsBtn = document.getElementById("units-toggle");
+const showUnits = () => { unitsBtn.textContent = METRIC ? "Metric" : "Imperial"; };
+showUnits();
+unitsBtn.addEventListener("click", () => {
+  METRIC = !METRIC;
+  localStorage.setItem("pyaprs_units", METRIC ? "metric" : "imperial");
+  showUnits();
+  if (latestActivity) { renderOverview(latestActivity); renderFeed(); }
+  if (selectedCall) showStation(selectedCall);
+});
+document.getElementById("theme-toggle").addEventListener("click", () => {
+  const light = document.documentElement.classList.toggle("light");
+  localStorage.setItem("pyaprs_theme", light ? "light" : "dark");
+});
+loadActivity().catch((error) => showHealthError(error.message));
+window.setInterval(() => loadActivity().catch((error) => showHealthError(error.message)), 5000);
