@@ -70,7 +70,7 @@ async def _cmd_serve_web(config_path: str) -> None:
     _apply_default_aprs_is_filter(cfg)
     config_file = Path(config_path)
     data_dir = config_file.parent.parent / "data" if config_file.parent.name == "config" else Path("data")
-    heard = APRSHeardStore(db_path=data_dir / "activity.sqlite3")
+    heard = APRSHeardStore(db_path=data_dir / "activity.sqlite3", history_days=cfg.web.history_days)
     receiver = KissTCPReceiver(
         cfg.kiss,
         heard,

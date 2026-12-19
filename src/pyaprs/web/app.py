@@ -414,6 +414,8 @@ class WebApp:
         except ValueError as exc:
             return HTTPResponse.bad_request(str(exc))
         save_config(self._config_path, self._cfg)
+        if hasattr(self._heard, "history_days"):
+            self._heard.history_days = self._cfg.web.history_days   # applies at the next hourly prune
         return HTTPResponse.json({"ok": True, "config": config_to_dict(self._cfg)})
 
     def _grid_from_latlon(self, req: HTTPRequest) -> HTTPResponse:

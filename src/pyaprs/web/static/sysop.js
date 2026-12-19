@@ -291,6 +291,7 @@ async function loadConfig() {
   setValue("cfg-node-latitude", cfg.node.latitude);
   setValue("cfg-node-longitude", cfg.node.longitude);
   setChecked("cfg-safety-rf-transmit", cfg.safety.rf_transmit_enabled);
+  setValue("cfg-web-history-days", cfg.web.history_days ?? 30);
   setValue("cfg-kiss-transport", cfg.kiss.transport);
   setValue("cfg-kiss-host", cfg.kiss.tcp_host);
   setValue("cfg-kiss-port", cfg.kiss.tcp_port);
@@ -358,6 +359,9 @@ async function saveConfig(event) {
     },
     safety: {
       rf_transmit_enabled: getChecked("cfg-safety-rf-transmit"),
+    },
+    web: {
+      history_days: Math.max(0, getInt("cfg-web-history-days") || 0),
     },
     aprs_is: {
       enabled: getChecked("cfg-aprs-is-enabled"),
@@ -1086,6 +1090,7 @@ const TIPS = {
   "cfg-node-locator": "Maidenhead grid square, e.g. FN00fs.",
   "grid-from-latlon": "Fill in the grid square from the latitude and longitude.",
   "latlon-from-grid": "Fill in latitude and longitude from the center of the grid square.",
+  "cfg-web-history-days": "How many days of heard packets to keep on disk. The live views only use the last day; 0 keeps everything (the file grows without limit).",
   "cfg-safety-rf-transmit": "Master transmit switch. Off blocks beacons, digipeating, weather, telemetry and message gating on RF.",
   "cfg-kiss-transport": "How pyAPRS reaches the radio: Dire Wolf over KISS TCP, or disabled (receive nothing from RF).",
   "cfg-kiss-host": "Dire Wolf's address, usually 127.0.0.1.",

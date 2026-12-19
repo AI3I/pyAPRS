@@ -19,6 +19,8 @@ admin_token = ""
 admin_user = "SYSOP"
 # Generate with: pyaprs hash-password
 admin_password_hash = ""
+# Days of heard packets kept in data/activity.sqlite3 (0 = keep everything).
+history_days = 30
 
 [users]
 

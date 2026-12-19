@@ -7,12 +7,15 @@ from datetime import datetime, timezone
 import json
 import re
 from pathlib import Path
+import logging
 import sqlite3
 from math import asin, cos, radians, sin, sqrt
 from threading import RLock
 from typing import Any
 
 from .aprs import APRSPacket
+
+LOG = logging.getLogger(__name__)
 
 
 def utc_now() -> datetime:
@@ -136,7 +139,13 @@ class HeardStation:
 class APRSHeardStore:
     """Small process-local store for recently heard APRS stations and packets."""
 
-    def __init__(self, *, max_packets: int = 200, db_path: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        max_packets: int = 200,
+        db_path: str | Path | None = None,
+        history_days: int = 30,
+    ) -> None:
         self._stations: dict[str, HeardStation] = {}
         self._packets: deque[dict[str, Any]] = deque(maxlen=max_packets)
         self._station_packets: dict[str, deque[dict[str, Any]]] = {}
@@ -145,8 +154,12 @@ class APRSHeardStore:
         self._lock = RLock()
         # Lightweight per-packet events for the activity cards (kept 24 h, not capped by max_packets).
         self._events: deque[tuple[float, str, str, str, bool]] = deque()
+        # Packets older than this are deleted from the database (0 = keep everything).
+        self.history_days = max(0, int(history_days or 0))
+        self._last_prune = 0.0
         if self._db_path:
             self._init_db()
+            self.prune()
             self._load_recent()
 
     def record(
@@ -177,6 +190,8 @@ class APRSHeardStore:
         self._note_event(row, ts)
         if persist and self._db_path:
             self._persist_row(row)
+            if ts.timestamp() - self._last_prune >= PRUNE_INTERVAL_SECONDS:
+                self.prune()
 
     def stations(self, *, limit: int = 100) -> list[dict[str, Any]]:
         with self._lock:
@@ -315,6 +330,33 @@ class APRSHeardStore:
                 (row["received_at"], row["source"], json.dumps(row, sort_keys=True)),
             )
 
+    def prune(self, *, now: datetime | None = None) -> int:
+        """Delete stored packets older than history_days; returns the number deleted.
+
+        Nothing reads the database beyond the newest max_packets rows and the last 24 h,
+        so older rows only cost disk space."""
+        current = now or utc_now()
+        self._last_prune = current.timestamp()
+        if not self._db_path or self.history_days <= 0:
+            return 0
+        cutoff = iso_utc(datetime.fromtimestamp(
+            current.timestamp() - self.history_days * 86400, timezone.utc))
+        deleted = 0
+        with sqlite3.connect(self._db_path) as db:
+            while True:   # in batches, so a big backlog never holds a long write lock
+                cur = db.execute(
+                    "DELETE FROM packets WHERE id IN "
+                    "(SELECT id FROM packets WHERE received_at < ? LIMIT ?)",
+                    (cutoff, PRUNE_BATCH),
+                )
+                db.commit()
+                deleted += cur.rowcount
+                if cur.rowcount < PRUNE_BATCH:
+                    break
+        if deleted:
+            LOG.info("store: removed %d packets older than %d days", deleted, self.history_days)
+        return deleted
+
     def _load_recent(self) -> None:
         assert self._db_path is not None
         with sqlite3.connect(self._db_path) as db:
@@ -342,6 +384,8 @@ class APRSHeardStore:
 
 
 EVENT_WINDOW_SECONDS = 24 * 3600
+PRUNE_INTERVAL_SECONDS = 3600
+PRUNE_BATCH = 5000
 _TELEMETRY_SETUP_RE = re.compile(r"^(PARM|UNIT|EQNS|BITS)\.")
 
 

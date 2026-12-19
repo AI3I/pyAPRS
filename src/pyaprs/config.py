@@ -48,6 +48,8 @@ class WebConfig:
     admin_token: str = ""
     admin_user: str = "SYSOP"
     admin_password_hash: str = ""
+    # Days of heard packets kept in data/activity.sqlite3 (0 = keep everything).
+    history_days: int = 30
 
 
 @dataclass(slots=True)
@@ -190,6 +192,7 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         cfg.web.admin_password_hash = str(
             section.get("admin_password_hash", cfg.web.admin_password_hash)
         )
+        cfg.web.history_days = max(0, int(section.get("history_days", cfg.web.history_days) or 0))
     if isinstance(data.get("users"), dict):
         cfg.users = {
             str(username).upper(): str(password_hash)
@@ -260,6 +263,7 @@ def config_to_dict(cfg: AppConfig) -> dict[str, Any]:
             "host": cfg.web.host,
             "port": cfg.web.port,
             "admin_user": cfg.web.admin_user,
+            "history_days": cfg.web.history_days,
         },
         "aprs_is": _section_to_dict(cfg.aprs_is),
         "digipeater": _section_to_dict(cfg.digipeater),
@@ -289,6 +293,12 @@ def update_config_from_dict(cfg: AppConfig, data: dict[str, Any]) -> None:
         section = data.get(name)
         if isinstance(section, dict):
             _update_section(getattr(cfg, name), section)
+    web = data.get("web")
+    if isinstance(web, dict) and "history_days" in web:
+        try:
+            cfg.web.history_days = max(0, int(web["history_days"] or 0))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("history_days must be a whole number of days") from exc
     cfg.node.call = normalize_callsign(cfg.node.call)
     cfg.web.admin_user = normalize_callsign(cfg.web.admin_user, allow_pseudo=True)
 

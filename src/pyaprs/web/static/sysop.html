@@ -413,6 +413,11 @@
             <label class="check"><input id="cfg-remote-telnet" type="checkbox"> Telnet Monitor</label>
             <div class="field"><label for="cfg-remote-telnet-port">Telnet Monitor Port</label><input id="cfg-remote-telnet-port" type="number" min="1" max="65535"></div>
           </fieldset>
+          <fieldset class="config-section" data-tab-panel="runtime">
+            <legend>Packet History</legend>
+            <p class="section-note">Heard packets are kept in data/activity.sqlite3. Older ones are deleted hourly.</p>
+            <div class="field"><label for="cfg-web-history-days">Keep Packets (Days)</label><input id="cfg-web-history-days" type="number" min="0" max="3650"></div>
+          </fieldset>
           </div>
           <button type="submit" data-tab-panel="node rf aprs-is digi beacon weather telemetry runtime">Save Configuration</button>
         </form>

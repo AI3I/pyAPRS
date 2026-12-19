@@ -170,3 +170,39 @@ def test_old_telemetry_definition_rows_load_as_telemetry():
     assert row["category"] == "telemetry" and row["message_kind"] == "telemetry-unit"
     keep = _upgrade_row({"category": "message", "message_kind": "message", "text": "hello"})
     assert keep["category"] == "message"
+
+
+def test_store_prunes_packets_older_than_history_days(tmp_path):
+    import sqlite3
+    from datetime import timedelta
+    from pyaprs.runtime import parse_aprs_is_line
+    from pyaprs.store import APRSHeardStore, utc_now
+
+    db = tmp_path / "activity.sqlite3"
+    store = APRSHeardStore(db_path=db, history_days=0)
+    now = utc_now()
+    for days in (40, 31, 29, 1):
+        store.record(parse_aprs_is_line(f"N{days}ABC>APRS:>old {days}"), received_at=now - timedelta(days=days))
+    assert sqlite3.connect(db).execute("select count(*) from packets").fetchone()[0] == 4
+
+    store.history_days = 30
+    assert store.prune(now=now) == 2
+    left = [r[0] for r in sqlite3.connect(db).execute("select source from packets order by id")]
+    assert left == ["N29ABC", "N1ABC"]
+
+    # A restart prunes too, and history_days = 0 keeps everything.
+    assert APRSHeardStore(db_path=db, history_days=0).prune(now=now + timedelta(days=60)) == 0
+    APRSHeardStore(db_path=db, history_days=7)
+    assert sqlite3.connect(db).execute("select count(*) from packets").fetchone()[0] == 1
+
+
+def test_history_days_loads_saves_and_updates(tmp_path):
+    from pyaprs.config import load_config, save_config, update_config_from_dict
+
+    p = tmp_path / "pyaprs.toml"
+    p.write_text("[web]\nhistory_days = 14\n")
+    cfg = load_config(p)
+    assert cfg.web.history_days == 14
+    update_config_from_dict(cfg, {"web": {"history_days": "45"}})
+    save_config(p, cfg)
+    assert load_config(p).web.history_days == 45
