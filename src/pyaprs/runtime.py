@@ -7,6 +7,7 @@ from datetime import datetime
 import logging
 from typing import Any
 
+from . import __version__
 from .aprs import parse_ax25_ui, parse_info
 from .ax25.frame import AX25Frame
 from .config import APRSISConfig, BeaconConfig, DigipeaterConfig, KissConfig, NodeConfig
@@ -367,7 +368,7 @@ class APRSISReceiver:
         self.stats.last_error = ""
         login = (
             f"user {self._login_call} pass {self._cfg.passcode or -1} "
-            f"vers pyAPRS 1.0.0"
+            f"vers pyAPRS {__version__}"
         )
         if self._cfg.filter:
             login += f" filter {self._cfg.filter}"
@@ -469,7 +470,7 @@ async def test_aprs_is_connection(
         )
         login = (
             f"user {login_call} pass {cfg.passcode or -1} "
-            "vers pyAPRS 1.0.0"
+            f"vers pyAPRS {__version__}"
         )
         if cfg.filter:
             login += f" filter {cfg.filter}"

@@ -52,7 +52,9 @@ PYTHONPATH=src python3 -m pyaprs.cli --config config/pyaprs.toml serve-web
 PYTHONPATH=src python3 -m pyaprs.cli decode-ax25-hex '<hex-packet>'
 ```
 
-The web admin defaults to `http://127.0.0.1:8090/`. Set `[web].admin_user`
+The SysOp console listens on `http://127.0.0.1:8080/` (`[web]`) and the public
+pages on `http://127.0.0.1:8081/` (`[public_web]`), the same ports as pyCluster
+and pyPBBS; see [`docs/web-and-nginx.md`](docs/web-and-nginx.md). Set `[web].admin_user`
 and `[web].admin_password_hash` in `config/pyaprs.toml` before using
 authenticated admin APIs. Deploy installs generate a default `SYSOP` password.
 Set `[kiss].transport = "tcp"` to connect to a local Dire Wolf KISS TCP port.
@@ -69,14 +71,26 @@ sudo ./deploy/install.sh
 sudo ./deploy/upgrade.sh
 sudo ./deploy/repair.sh
 sudo KEEP_DATA=1 KEEP_CONFIG=1 ./deploy/uninstall.sh
-sudo ./deploy/setup-nginx.sh --domain pyaprs.example.net --email you@example.net
+sudo ./deploy/setup-nginx.sh --interactive   # optional: nginx on 80/443, /sysop/, TLS
 sudo ./deploy/doctor.sh pyaprs.example.net
 ```
 
-The default install path is `/opt/pyAPRS`, with a `pyaprs.service`
-systemd unit bound to `127.0.0.1:8090`. The installer generates initial `SYSOP`
-credentials at `/root/pyaprs-initial-sysop.txt` if the deployed config has
-no admin password hash.
+The default install path is `/opt/pyAPRS`, with a `pyaprs.service` systemd
+unit running the SysOp console on `127.0.0.1:8080` and the public pages on
+`127.0.0.1:8081`. The installer generates initial `SYSOP` credentials at
+`/root/pyaprs-initial-sysop.txt` if the deployed config has no admin password
+hash.
+
+Guides:
+
+- [`docs/installation.md`](docs/installation.md): requirements, packages
+  (including Dire Wolf on radio hosts), ports, install steps
+- [`docs/upgrades.md`](docs/upgrades.md): console and shell upgrades,
+  releases, backups and restore
+- [`docs/web-and-nginx.md`](docs/web-and-nginx.md): the two web listeners,
+  direct LAN access, `setup-nginx.sh` and TLS
+- [`docs/sa818.md`](docs/sa818.md): programming the SA818 radio module on
+  Kits4Hams SHARI micro nodes
 
 ## Practical Direction
 

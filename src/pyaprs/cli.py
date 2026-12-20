@@ -123,14 +123,27 @@ async def _cmd_serve_web(config_path: str) -> None:
         telemetry=telemetry,
         config_path=config_path,
     )
+    # Two listeners, as in pyCluster: the SysOp console and admin API, and
+    # the public pages. nginx (deploy/setup-nginx.sh) puts both on 80/443.
     server = HTTPServer(
         cfg.web.host,
         cfg.web.port,
         app.handle_request,
         static_dir=app.static_dir,
+        strip_prefix="/sysop",
+        index_file="sysop.html",
     )
     await server.start()
-    print(f"pyAPRS web admin listening on http://{cfg.web.host}:{cfg.web.port}/")
+    print(f"pyAPRS SysOp console listening on http://{cfg.web.host}:{cfg.web.port}/")
+    if cfg.public_web.enabled:
+        public_server = HTTPServer(
+            cfg.public_web.host,
+            cfg.public_web.port,
+            app.handle_public_request,
+            static_dir=app.static_dir,
+        )
+        await public_server.start()
+        print(f"pyAPRS public pages listening on http://{cfg.public_web.host}:{cfg.public_web.port}/")
     try:
         await asyncio.Event().wait()
     finally:

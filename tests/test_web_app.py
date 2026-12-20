@@ -28,8 +28,7 @@ async def test_health_endpoint():
     assert response is not None
     assert response.status == 200
     assert json.loads(response.body)["ok"] is True
-    assert json.loads(response.body)["version"] == "1.0.0"
-    assert __version__ == "1.0.0"
+    assert json.loads(response.body)["version"] == __version__
 
 
 async def test_public_activity_endpoint():
@@ -125,7 +124,7 @@ async def test_sysop_route_serves_console():
     assert b'<label for="cfg-aprs-is-radius">Download radius around the station (km)</label>' in response.body
     assert b"Gate internet messages to nearby RF stations" in response.body
     assert b'id="aprs-is-filter-status"' in response.body
-    assert b"Runtime Diagnostics" in response.body
+    assert b'id="diag-summary"' in response.body
     assert b'class="panel diagnostics-panel" data-tab-panel="runtime"' in response.body
     assert b'id="diag-aprs-is-connected"' in response.body
     assert b'id="diag-kiss-last-frame"' in response.body
@@ -318,7 +317,7 @@ async def test_admin_change_password_persists_config(tmp_path):
         "\n".join([
             "[web]",
             'host = "127.0.0.1"',
-            "port = 8090",
+            "port = 8080",
             'admin_user = "SYSOP"',
             f'admin_password_hash = "{hash_password("old-password")}"',
             "",

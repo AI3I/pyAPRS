@@ -17,6 +17,8 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
 ReadWritePaths=/opt/pyAPRS /var/log/pyaprs
+# The SA818 page saves radio settings here; "-" = fine if the file is absent.
+ReadWritePaths=-/etc/sa818.conf
 
 [Install]
 WantedBy=multi-user.target

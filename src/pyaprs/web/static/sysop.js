@@ -33,11 +33,14 @@ function setStatusPill(id, state) {
   else element.classList.add("off");
 }
 
+// "/sysop" behind nginx, "" when the console is opened on its own port.
+const BASE = window.location.pathname.startsWith("/sysop") ? "/sysop" : "";
+
 async function api(path, options = {}) {
   const token = localStorage.getItem(tokenKey);
   const headers = Object.assign({}, options.headers || {});
   if (token) headers.Authorization = `Bearer ${token}`;
-  const response = await fetch(path, Object.assign({}, options, {headers}));
+  const response = await fetch(BASE + path, Object.assign({}, options, {headers}));
   const data = await response.json().catch(() => ({}));
   if (response.status === 401 && path !== "/api/admin/login") {
     showLogin("You were signed out (pyAPRS restarted or the session expired). Log in again.");
@@ -127,6 +130,8 @@ async function loadStatus() {
   setText("aprs-receive", status.aprs.receive);
   setText("aprs-is", status.aprs.aprs_is);
   setText("aprs-is-filter-status", status.aprs.aprs_is_filter || "none");
+  setText("diag-aprs-is-filter", status.aprs.aprs_is_filter || "none");
+  setText("diag-summary", `${status.aprs.runtime} · receiving: ${status.aprs.receive}`);
   setText("aprs-frames", String(status.aprs.receiver.frames_received));
   setText("aprs-packets", String(status.aprs.receiver.packets_received));
   setText("aprs-stations", String(status.aprs.heard.stations));
@@ -279,6 +284,10 @@ function showTab(tab) {
     panel.classList.toggle("hidden", !panels.includes(tab));
   });
   if (window.location.hash !== `#${tab}`) window.history.replaceState(null, "", `#${tab}`);
+  // The Dire Wolf panel loads whenever the RF tab is shown (also after a reload on #rf).
+  if (tab === "rf" && currentUser) loadDirewolf().catch((e) => setText("dw-message", e.message));
+  if (tab === "sa818" && currentUser) loadSa818().catch((e) => setText("sa818-message", e.message));
+  if (tab === "runtime" && currentUser) loadUpgrade().catch((e) => setText("upgrade-message", e.message));
 }
 
 async function loadConfig() {
@@ -927,8 +936,18 @@ function renderUsers(users) {
 
 async function loadUsers() {
   const data = await api("/api/admin/users");
+  const firstSignIn = !currentUser;
   currentUser = data.current_user || "";
   updateStatusLine();
+  if (firstSignIn && currentUser && (window.location.hash || "").slice(1) === "rf") {
+    loadDirewolf().catch((e) => setText("dw-message", e.message));
+  }
+  if (firstSignIn && currentUser && (window.location.hash || "").slice(1) === "sa818") {
+    loadSa818().catch((e) => setText("sa818-message", e.message));
+  }
+  if (firstSignIn && currentUser && (window.location.hash || "").slice(1) === "runtime") {
+    loadUpgrade().catch((e) => setText("upgrade-message", e.message));
+  }
   renderUsers(data.users || []);
 }
 
@@ -1268,6 +1287,159 @@ document.getElementById("dw-apply").addEventListener("click", async () => {
     loadDirewolf().catch(() => {});
   } catch (e) { setText("dw-message", e.message); }
 });
-document.querySelectorAll('[data-tab-target="rf"]').forEach((a) => a.addEventListener("click", () => {
-  if (currentUser) loadDirewolf().catch((e) => setText("dw-message", e.message));
-}));
+
+// ---------------------------------------------------------------------------
+// Software upgrade (root-only worker; same design as pyCluster)
+// ---------------------------------------------------------------------------
+let upgradePoll = null;
+function fmtUpgradeTime(epoch) {
+  return epoch ? new Date(epoch * 1000).toLocaleString() : "-";
+}
+function renderUpgrade(r) {
+  const st = r.status || {};
+  const av = r.availability || {};
+  let lead;
+  if (st.state === "running") lead = `Upgrading now (requested by ${st.requested_by || "a SysOp"})${st.target_tag ? ` to ${st.target_tag}` : ""}.`;
+  else if (st.state === "failed") lead = `The last upgrade failed at ${fmtUpgradeTime(st.finished_at_epoch)}${st.error ? `: ${st.error}` : ""}. Services that were running were restarted; the log below has the details, and the pre-upgrade backup is in /root/pyaprs-backups.`;
+  else if (av.available) lead = `pyAPRS ${av.available_version} is available.`;
+  else if (st.state === "complete") lead = `Upgraded at ${fmtUpgradeTime(st.finished_at_epoch)}. This is the newest release.`;
+  else if (av.remote_checked) lead = "This is the newest release.";
+  else lead = "Could not check GitHub for releases.";
+  setText("upgrade-status", lead);
+  setText("upgrade-version", av.available ? `${av.current_version} → ${av.available_version}` : (av.current_version || "-"));
+  const tags = [];
+  if (av.latest_remote_tag) tags.push(`newest on GitHub ${av.latest_remote_tag}`);
+  if (av.latest_local_tag) tags.push(`newest downloaded ${av.latest_local_tag}`);
+  setText("upgrade-tags", tags.join(", ") || (av.remote_error ? `Not available: ${av.remote_error}` : "No releases are tagged yet."));
+  let source = av.source_repo_root || r.source_repo_root || "-";
+  if (!av.source_checkout) source += " (not a git checkout; console upgrades are off)";
+  else if (!av.source_secure) source += " (must be owned by root and not writable by others)";
+  else if (av.source_dirty) source += " (has local changes; clean it before upgrading)";
+  setText("upgrade-source", source);
+  setText("upgrade-log", r.log_path || "-");
+  const run = document.getElementById("upgrade-run");
+  run.disabled = st.state === "running" || !av.source_checkout || !av.source_secure || !!av.source_dirty;
+  clearTimeout(upgradePoll);
+  if (st.state === "running") upgradePoll = setTimeout(() => loadUpgrade().catch(() => {}), 5000);
+}
+async function loadUpgrade() {
+  renderUpgrade(await api("/api/admin/upgrade/status"));
+}
+document.getElementById("upgrade-check").addEventListener("click", async () => {
+  setText("upgrade-message", "Checking GitHub...");
+  try {
+    await loadUpgrade();
+    setText("upgrade-message", "");
+  } catch (e) { setText("upgrade-message", e.message); }
+});
+document.getElementById("upgrade-run").addEventListener("click", async () => {
+  if (!window.confirm("Upgrade pyAPRS now? RF and this console stop for about a minute while it installs and restarts.")) return;
+  try {
+    await api("/api/admin/upgrade/request", {method: "POST", body: "{}"});
+    setText("upgrade-message", "Upgrade queued. This console will reconnect when pyAPRS is back.");
+    setTimeout(() => loadUpgrade().catch(() => {}), 3000);
+  } catch (e) { setText("upgrade-message", e.message); }
+});
+
+// Public Activity page: "/" behind nginx; directly, the public listener's port.
+(async () => {
+  if (BASE) return;
+  try {
+    const health = await (await fetch("/api/health")).json();
+    const link = document.getElementById("activity-link");
+    if (health.public_port) link.href = `${location.protocol}//${location.hostname}:${health.public_port}/`;
+    else link.classList.add("hidden");
+  } catch (e) { /* keep "/" */ }
+})();
+
+// --- SA818 radio module ---------------------------------------------------
+const SA818_FIELDS = {RX: "sa818-rx", TX: "sa818-tx", TX_TONE: "sa818-tx-tone", RX_TONE: "sa818-rx-tone",
+  SQUELCH: "sa818-squelch", BW: "sa818-bw", VOLUME: "sa818-volume", EMPHASIS: "sa818-emphasis",
+  HIGHPASS: "sa818-highpass", LOWPASS: "sa818-lowpass", PORT: "sa818-port"};
+let sa818Tones = false;
+
+function sa818Notes(items) {
+  document.getElementById("sa818-warnings").replaceChildren(...items.map(([cls, text]) => {
+    const li = document.createElement("li");
+    li.className = `dw-${cls}`;
+    li.textContent = text;
+    return li;
+  }));
+}
+
+function sa818Fill(c) {
+  Object.entries(SA818_FIELDS).forEach(([k, id]) => {
+    const el = document.getElementById(id);
+    let v = c[k] || "";
+    if ((k === "RX" || k === "TX") && v) v = String(Number(v));
+    if (el.tagName === "SELECT" && v && ![...el.options].some((o) => o.value === v)) el.append(new Option(v, v));
+    el.value = v;
+  });
+}
+
+function sa818Log(rows) {
+  const pre = document.getElementById("sa818-log");
+  pre.textContent = (rows || []).map((r) => `${r.command} -> ${r.reply || "(no reply)"}${r.ok ? "" : "   <-- refused"}`).join("\n");
+  pre.classList.toggle("hidden", !pre.textContent);
+}
+
+async function loadSa818() {
+  const r = await api("/api/admin/sa818");
+  if (!sa818Tones) {
+    for (const id of ["sa818-tx-tone", "sa818-rx-tone"]) {
+      const sel = document.getElementById(id);
+      sel.replaceChildren(new Option("None", "none"));
+      const ct = document.createElement("optgroup"); ct.label = "CTCSS (Hz)";
+      r.ctcss.forEach((t) => ct.append(new Option(t, t)));
+      const dcs = document.createElement("optgroup"); dcs.label = "DCS";
+      r.dcs.forEach((d) => { dcs.append(new Option(`${d}N`, `${d}N`)); dcs.append(new Option(`${d}I (inverted)`, `${d}I`)); });
+      sel.append(ct, dcs);
+    }
+    sa818Tones = true;
+  }
+  document.getElementById("sa818-conf").textContent = r.conf_path;
+  sa818Fill(r.config);
+  const notes = [];
+  if (!r.port_present) notes.push(["bad", `No serial port at ${r.port}. Is the radio board plugged in?`]);
+  else if (!r.port_usable) notes.push(["bad", `${r.port} is there, but this service may not open it (needs the dialout group).`]);
+  if (!r.conf_exists) notes.push(["note", `${r.conf_path} does not exist yet; programming the radio creates it if this service may write there.`]);
+  else if (!r.conf_writable) notes.push(["note", `${r.conf_path} is read-only for this service: the radio can be programmed, but settings will not be saved. Re-run the installer to fix.`]);
+  sa818Notes(notes);
+}
+
+function sa818Radio(r) {
+  const rows = r.ok
+    ? [["Radio", r.answers ? "answers" : `no answer (${r.connect || "silent"})`], ["Firmware", r.version || "-"],
+       ["Signal now", r.rssi === null ? (r.rssi_raw || "-") : `RSSI ${r.rssi}`]]
+    : [["Radio", r.error]];
+  document.getElementById("sa818-radio").replaceChildren(...rows.flatMap(([k, v]) => {
+    const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = v;
+    return [dt, dd];
+  }));
+}
+
+document.getElementById("sa818-reload").addEventListener("click", () => {
+  setText("sa818-message", "");
+  sa818Log([]);
+  loadSa818().catch((e) => setText("sa818-message", e.message));
+});
+document.getElementById("sa818-query").addEventListener("click", async () => {
+  setText("sa818-message", "Asking the radio...");
+  try {
+    sa818Radio(await api("/api/admin/sa818/query", {method: "POST"}));
+    setText("sa818-message", "");
+  } catch (e) { setText("sa818-message", e.message); }
+});
+document.getElementById("sa818-program").addEventListener("click", async () => {
+  const body = {};
+  Object.entries(SA818_FIELDS).forEach(([k, id]) => { body[k] = document.getElementById(id).value.trim(); });
+  if (!confirm(`Program the radio: receive ${body.RX} MHz, transmit ${body.TX} MHz, tones ${body.TX_TONE}/${body.RX_TONE}? A wrong frequency takes this node off its channel.`)) return;
+  setText("sa818-message", "Programming...");
+  try {
+    const r = await api("/api/admin/sa818/program", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    sa818Log(r.log);
+    if (r.config) sa818Fill(r.config);
+    setText("sa818-message", r.ok ? (r.saved ? "The radio took the settings and they are saved." : r.error) : r.error);
+  } catch (e) { setText("sa818-message", e.message); }
+});

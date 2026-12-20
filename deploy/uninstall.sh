@@ -11,7 +11,10 @@ KEEP_CONFIG="${KEEP_CONFIG:-1}"
 log "uninstalling pyAPRS from $PYAPRS_APP_DIR"
 disable_service
 stop_service
+systemctl disable --now "$PYAPRS_UPGRADE_PATH_NAME" >/dev/null 2>&1 || true
 rm -f "$PYAPRS_SYSTEMD_DIR/$PYAPRS_SERVICE_NAME"
+rm -f "$PYAPRS_SYSTEMD_DIR/$PYAPRS_UPGRADE_SERVICE_NAME" "$PYAPRS_SYSTEMD_DIR/$PYAPRS_UPGRADE_PATH_NAME"
+rm -f "$PYAPRS_UPGRADE_SOURCE_CHECK"
 rm -f "$PYAPRS_LOGROTATE_DIR/pyaprs"
 rm -f /root/pyaprs-admin-token.txt
 systemctl daemon-reload

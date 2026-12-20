@@ -1,0 +1,11 @@
+[Unit]
+Description=pyAPRS on-demand upgrade worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/usr/src/pyAPRS
+Environment=PYTHONPATH=/usr/src/pyAPRS/src
+ExecStartPre=/usr/local/libexec/pyaprs-check-upgrade-source /usr/src/pyAPRS
+ExecStart=/usr/local/bin/pyaprs-python /usr/src/pyAPRS/scripts/run_upgrade_request.py --repo-root /usr/src/pyAPRS --request /opt/pyAPRS/data/upgrade-request.json --status /opt/pyAPRS/data/upgrade-status.json --log /opt/pyAPRS/logs/upgrade.log --lock /opt/pyAPRS/data/upgrade.lock --owner pyaprs:pyaprs

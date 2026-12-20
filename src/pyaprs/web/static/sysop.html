@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>pyAPRS System Operator</title>
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main class="shell">
@@ -18,7 +18,7 @@
     <div class="mast-actions">
       <div class="statusline" id="who" title="Who is signed in, the radio and APRS-IS link state, and the pyAPRS version.">Awaiting System Operator login.</div>
       <div class="actions">
-        <a class="button secondary" href="/" title="Open the public Activity page (no login needed).">Activity Page</a>
+        <a class="button secondary" id="activity-link" href="/" title="Open the public Activity page (no login needed).">Activity Page</a>
         <button id="reload" class="secondary hidden" type="button" title="Reload status and settings from the backend.">Refresh Console</button>
         <button id="theme-toggle" class="secondary" type="button" title="Switch between the dark and light themes (the public page follows the same choice).">Toggle Theme</button>
         <button id="logout" class="secondary" type="button" title="End the current System Operator web session.">Log Out</button>
@@ -52,15 +52,16 @@
         <div class="body">
           <nav class="sidebar-nav" aria-label="SysOp sections">
             <a href="#node" data-tab-target="node" title="Callsign, location, grid square, and the master transmit switch."><strong>Node</strong><span>Identity</span></a>
-            <a href="#rf" data-tab-target="rf" title="Connection to Dire Wolf (KISS TCP) for receiving and transmitting on RF."><strong>RF/KISS</strong><span>Interface</span></a>
+            <a href="#sysops" data-tab-target="sysops" title="System Operator accounts for this console."><strong>SysOps</strong><span>Accounts</span></a>
             <a href="#aprs-is" data-tab-target="aprs-is" title="Internet APRS server login, download filter, and message gating."><strong>APRS-IS</strong><span>Gateway</span></a>
+            <a href="#rf" data-tab-target="rf" title="Connection to Dire Wolf (KISS TCP) for receiving and transmitting on RF."><strong>RF/KISS</strong><span>Interface</span></a>
+            <a href="#sa818" data-tab-target="sa818" title="Frequency, tones, squelch and audio of an SA818 radio module (Kits4Hams SHARI boards; micro nodes and testing)."><strong>SA818</strong><span>Radio</span></a>
             <a href="#digi" data-tab-target="digi" title="Digipeater aliases and limits, and what the iGate passes between RF and APRS-IS."><strong>Digipeat/iGate</strong><span>Policy</span></a>
             <a href="#beacon" data-tab-target="beacon" title="This node's own position/status beacon."><strong>Beacon</strong><span>Transmit</span></a>
-            <a href="#testing" data-tab-target="testing" title="Decode packets, inject test packets, and simulate iGate/digipeater decisions."><strong>Packet Tools</strong><span>Decode/Test</span></a>
             <a href="#weather" data-tab-target="weather" title="Report weather from your station's online service (Ambient, WU, Ecowitt, Tempest, WeatherLink)."><strong>Weather</strong><span>WX Reports</span></a>
+            <a href="#testing" data-tab-target="testing" title="Decode packets, inject test packets, and simulate iGate/digipeater decisions."><strong>Packet Tools</strong><span>Decode/Test</span></a>
             <a href="#telemetry" data-tab-target="telemetry" title="APRS telemetry channels: node health, link states, sensors and other inputs."><strong>Telemetry</strong><span>Node Health</span></a>
             <a href="#runtime" data-tab-target="runtime" title="Live diagnostics, remote outputs, and service restart."><strong>Runtime</strong><span>Ops</span></a>
-            <a href="#sysops" data-tab-target="sysops" title="System Operator accounts for this console."><strong>SysOps</strong><span>Accounts</span></a>
           </nav>
         </div>
       </article>
@@ -112,7 +113,44 @@
         <p id="dw-message" class="form-message"></p>
       </div>
     </article>
-    <article class="panel" data-tab-panel="aprs-is runtime">
+    <article class="panel" data-tab-panel="sa818" id="sa818-panel">
+      <header><h2>SA818 Radio</h2></header>
+      <div class="body">
+        <p class="section-note">For SA818 radio modules (NiceRF SA818/SA818S, or the compatible Dorji DRA818), as on Kits4Hams SHARI boards: 1 W modules meant for micro nodes and testing, not a full-power station. Settings are sent to the radio over its serial port and saved in <code id="sa818-conf">/etc/sa818.conf</code>, which <code>sa818.service</code> re-sends at boot (the module forgets them without power). Seldom needed after setup.</p>
+        <ul class="dw-warn" id="sa818-warnings"></ul>
+        <div class="sa818-grid">
+        <fieldset class="config-section">
+          <legend>Channel</legend>
+          <div class="field"><label for="sa818-rx">Receive (MHz)</label><input id="sa818-rx" type="number" step="0.0001" min="134" max="480" title="134-174 MHz (SA818-V) or 400-480 MHz (SA818-U)."></div>
+          <div class="field"><label for="sa818-tx">Transmit (MHz)</label><input id="sa818-tx" type="number" step="0.0001" min="134" max="480" title="Same as receive for simplex; different for a repeater split."></div>
+          <div class="field"><label for="sa818-tx-tone">Transmit tone</label><select id="sa818-tx-tone" title="CTCSS or DCS sent with the transmission. APRS and most packet use none."></select></div>
+          <div class="field"><label for="sa818-rx-tone">Receive tone</label><select id="sa818-rx-tone" title="Only open the squelch for signals carrying this tone. Packet normally uses none."></select></div>
+          <div class="field"><label for="sa818-squelch">Squelch (0-8)</label><input id="sa818-squelch" type="number" min="0" max="8" title="0 is open (always passes audio; Dire Wolf then does its own carrier detect). 1 is the usual setting for packet."></div>
+          <div class="field"><label for="sa818-bw">Bandwidth</label><select id="sa818-bw"><option value="wide">Wide (25 kHz)</option><option value="narrow">Narrow (12.5 kHz)</option></select></div>
+        </fieldset>
+        <fieldset class="config-section">
+          <legend>Audio</legend>
+          <div class="field"><label for="sa818-volume">Volume (1-8)</label><select id="sa818-volume" title="Receive audio level from the module. Leave unchanged to keep the radio's current level."><option value="">Leave unchanged</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
+          <div class="field"><label for="sa818-emphasis">Pre/de-emphasis</label><select id="sa818-emphasis" title="Leave unchanged unless you know your setup needs flat audio."><option value="">Leave unchanged</option><option value="on">On</option><option value="off">Off (flat)</option></select></div>
+          <div class="field"><label for="sa818-highpass">High-pass filter</label><select id="sa818-highpass"><option value="">Leave unchanged</option><option value="on">On</option><option value="off">Off</option></select></div>
+          <div class="field"><label for="sa818-lowpass">Low-pass filter</label><select id="sa818-lowpass"><option value="">Leave unchanged</option><option value="on">On</option><option value="off">Off</option></select></div>
+          <div class="field"><label for="sa818-port">Serial port</label><input id="sa818-port" type="text" placeholder="/dev/ttyUSB0" title="The module's serial port (a CH340 USB serial adapter on Kits4Hams SHARI boards)."></div>
+        </fieldset>
+        <fieldset class="config-section sa818-radio-box">
+          <legend>Radio</legend>
+          <dl class="dw-conf wide" id="sa818-radio"><dt>Radio</dt><dd>Not read yet.</dd></dl>
+          <div class="button-row wide">
+            <button type="button" id="sa818-program" title="Send these settings to the radio. They are saved only if the radio accepts every one.">Program radio</button>
+            <button type="button" id="sa818-query" class="secondary" title="Ask the radio whether it answers, its firmware version, and the signal level now.">Read radio</button>
+            <button type="button" id="sa818-reload" class="secondary" title="Put the saved settings back in the form.">Reload saved</button>
+          </div>
+          <p id="sa818-message" class="form-message wide"></p>
+          <pre class="sa818-log wide hidden" id="sa818-log"></pre>
+        </fieldset>
+        </div>
+      </div>
+    </article>
+    <article class="panel" data-tab-panel="aprs-is">
       <header><h2>APRS</h2></header>
       <div class="body">
       <dl>
@@ -128,7 +166,7 @@
       </div>
     </article>
     <article class="panel diagnostics-panel" data-tab-panel="runtime">
-      <header><h2>Runtime Diagnostics</h2></header>
+      <header class="diag-header"><h2>Runtime</h2><span id="diag-summary" class="diag-summary" title="Overall state and what pyAPRS is receiving from.">-</span></header>
       <div class="body diagnostics-grid">
         <section class="diagnostic-card">
           <div class="diagnostic-head">
@@ -157,6 +195,7 @@
             <dt>Enabled</dt><dd id="diag-aprs-is-enabled">-</dd>
             <dt>Running</dt><dd id="diag-aprs-is-running">-</dd>
             <dt>Connected</dt><dd id="diag-aprs-is-connected">-</dd>
+            <dt>Filter</dt><dd id="diag-aprs-is-filter">-</dd>
             <dt>Last Connect</dt><dd id="diag-aprs-is-last-connected">-</dd>
             <dt>Last Frame</dt><dd id="diag-aprs-is-last-frame">-</dd>
             <dt>Frames</dt><dd id="diag-aprs-is-frames">-</dd>
@@ -189,8 +228,8 @@
           <dl>
             <dt>Weather</dt><dd id="diag-weather-state">-</dd>
             <dt>Weather Source</dt><dd id="diag-weather-source">-</dd>
-            <dt>Last reading</dt><dd id="diag-weather-type">-</dd>
-            <dt>Weather error</dt><dd id="diag-wu-state">-</dd>
+            <dt>Last Reading</dt><dd id="diag-weather-type">-</dd>
+            <dt>Weather Error</dt><dd id="diag-wu-state">-</dd>
             <dt>Digipeater</dt><dd id="diag-digi-state">-</dd>
             <dt>Digi Policy</dt><dd id="diag-digi-policy">-</dd>
             <dt>Telemetry</dt><dd id="diag-telemetry-state">-</dd>
@@ -468,16 +507,34 @@
         <section class="settings-block">
           <h3>Runtime</h3>
           <p class="section-note">Restart the service after receiver settings change so APRS-IS and KISS loops reopen with the saved configuration.</p>
-          <button type="button" id="micro-node-profile" class="secondary">Apply Micro-node Profile</button>
-          <button type="button" id="restart-service" class="secondary">Restart Service</button>
+          <div class="button-row">
+            <button type="button" id="micro-node-profile" class="secondary">Apply Micro-node Profile</button>
+            <button type="button" id="restart-service" class="secondary">Restart Service</button>
+          </div>
           <p id="restart-message" class="form-message"></p>
+        </section>
+        <section class="settings-block" id="upgrade-block">
+          <h3>Software Upgrade</h3>
+          <p class="section-note">Upgrades install the newest pyAPRS release from GitHub. A root-only job takes a backup first, restarts pyAPRS, checks it answers, and puts back what was running if anything fails. RF and the console are down for about a minute.</p>
+          <dl>
+            <dt>Status</dt><dd id="upgrade-status">-</dd>
+            <dt>Version</dt><dd id="upgrade-version">-</dd>
+            <dt>Releases</dt><dd id="upgrade-tags">-</dd>
+            <dt>Source</dt><dd id="upgrade-source">-</dd>
+            <dt>Log</dt><dd id="upgrade-log">-</dd>
+          </dl>
+          <div class="button-row">
+            <button type="button" id="upgrade-check" class="secondary" title="Ask GitHub for the newest pyAPRS release.">Check for upgrade</button>
+            <button type="button" id="upgrade-run" title="Queue the upgrade. It runs as root and survives this console restarting.">Upgrade now</button>
+          </div>
+          <p id="upgrade-message" class="form-message"></p>
         </section>
       </div>
     </article>
     </div>
   </section>
 </main>
-<script src="/sysop.js"></script>
-<script src="/help.js"></script>
+<script src="sysop.js"></script>
+<script src="help.js"></script>
 </body>
 </html>

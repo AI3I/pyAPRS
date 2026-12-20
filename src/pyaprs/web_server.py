@@ -268,7 +268,13 @@ class HTTPServer:
         *,
         ws_handler: Callable[[WebSocket, HTTPRequest], Awaitable[None]] | None = None,
         static_dir: Path | None = None,
+        strip_prefix: str = "",
+        index_file: str = "index.html",
     ) -> None:
+        # strip_prefix lets one listener answer both /x and /sysop/x, so the
+        # console works directly and behind nginx's /sysop/ location.
+        self._strip_prefix = strip_prefix.rstrip("/")
+        self._index_file = index_file
         self._host       = host
         self._port       = port
         self._handler    = handler
@@ -320,6 +326,9 @@ class HTTPServer:
             req = await self._parse_request(reader, peer)
             if req is None:
                 return
+            prefix = self._strip_prefix
+            if prefix and (req.path == prefix or req.path.startswith(prefix + "/")):
+                req = replace(req, path=req.path[len(prefix):] or "/")
 
             # WebSocket upgrade?
             if (req.header("upgrade").lower() == "websocket"
@@ -443,7 +452,7 @@ class HTTPServer:
     def _serve_static(self, req: HTTPRequest) -> HTTPResponse | None:
         assert self._static_dir is not None
         # Map / → index.html
-        rel = req.path.lstrip("/") or "index.html"
+        rel = req.path.lstrip("/") or self._index_file
         # Security: reject path traversal
         try:
             target = (self._static_dir / rel).resolve()

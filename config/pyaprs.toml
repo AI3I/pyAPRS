@@ -11,9 +11,11 @@ tcp_host = "127.0.0.1"
 tcp_port = 8001
 default_port = 0
 
+# SysOp console and admin API. Behind nginx it is served at /sysop/;
+# directly it is http://host:8080/ (bind 0.0.0.0 for LAN access).
 [web]
 host = "127.0.0.1"
-port = 8090
+port = 8080
 # Legacy token auth is accepted only if admin_password_hash is empty.
 admin_token = ""
 admin_user = "SYSOP"
@@ -23,6 +25,12 @@ admin_password_hash = ""
 history_days = 30
 
 [users]
+
+# Public pages (map, packets, messages) on their own listener.
+[public_web]
+enabled = true
+host = "127.0.0.1"
+port = 8081
 
 [aprs_is]
 enabled = false

@@ -15,8 +15,8 @@ printf 'service          : %s\n' "$(systemctl is-active "$PYAPRS_SERVICE_NAME" 2
 printf 'nginx            : %s\n' "$(systemctl is-active nginx 2>/dev/null || true)"
 printf 'python           : %s\n' "$("$PYAPRS_PYTHON_LINK" --version 2>/dev/null || true)"
 
-printf '\nLocal service health:\n'
-curl -fsS http://127.0.0.1:8090/api/health || true
+printf '\nLocal listeners (SysOp console, public pages):\n'
+PYTHONPATH="$PYAPRS_APP_DIR/src" "$PYAPRS_PYTHON_LINK" "$PYAPRS_APP_DIR/deploy/runtime_health.py" --config "$PYAPRS_CONFIG_DEST" || true
 printf '\n\nPublic HTTP(S) health:\n'
 curl -fsS "https://${DOMAIN}/api/health" || curl -fsS "http://${DOMAIN}/api/health" || true
 printf '\n\nnginx config:\n'

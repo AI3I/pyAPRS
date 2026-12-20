@@ -43,13 +43,22 @@ class KissConfig:
 
 @dataclass(slots=True)
 class WebConfig:
+    """SysOp console and admin API listener (behind nginx at /sysop/)."""
     host: str = "127.0.0.1"
-    port: int = 8090
+    port: int = 8080
     admin_token: str = ""
     admin_user: str = "SYSOP"
     admin_password_hash: str = ""
     # Days of heard packets kept in data/activity.sqlite3 (0 = keep everything).
     history_days: int = 30
+
+
+@dataclass(slots=True)
+class PublicWebConfig:
+    """Public pages (map, packets, messages) on their own listener."""
+    enabled: bool = True
+    host: str = "127.0.0.1"
+    port: int = 8081
 
 
 @dataclass(slots=True)
@@ -147,6 +156,7 @@ class AppConfig:
     node: NodeConfig = field(default_factory=NodeConfig)
     kiss: KissConfig = field(default_factory=KissConfig)
     web: WebConfig = field(default_factory=WebConfig)
+    public_web: PublicWebConfig = field(default_factory=PublicWebConfig)
     aprs_is: APRSISConfig = field(default_factory=APRSISConfig)
     digipeater: DigipeaterConfig = field(default_factory=DigipeaterConfig)
     beacon: BeaconConfig = field(default_factory=BeaconConfig)
@@ -193,6 +203,11 @@ def load_config(path: str | Path | None = None) -> AppConfig:
             section.get("admin_password_hash", cfg.web.admin_password_hash)
         )
         cfg.web.history_days = max(0, int(section.get("history_days", cfg.web.history_days) or 0))
+    if "public_web" in data:
+        section = data["public_web"]
+        cfg.public_web.enabled = bool(section.get("enabled", cfg.public_web.enabled))
+        cfg.public_web.host = str(section.get("host", cfg.public_web.host))
+        cfg.public_web.port = int(section.get("port", cfg.public_web.port))
     if isinstance(data.get("users"), dict):
         cfg.users = {
             str(username).upper(): str(password_hash)
@@ -265,6 +280,7 @@ def config_to_dict(cfg: AppConfig) -> dict[str, Any]:
             "admin_user": cfg.web.admin_user,
             "history_days": cfg.web.history_days,
         },
+        "public_web": _section_to_dict(cfg.public_web),
         "aprs_is": _section_to_dict(cfg.aprs_is),
         "digipeater": _section_to_dict(cfg.digipeater),
         "beacon": _section_to_dict(cfg.beacon),
@@ -309,6 +325,7 @@ def save_config(path: str | Path, cfg: AppConfig) -> None:
         ("node", cfg.node),
         ("kiss", cfg.kiss),
         ("web", cfg.web),
+        ("public_web", cfg.public_web),
         ("aprs_is", cfg.aprs_is),
         ("digipeater", cfg.digipeater),
         ("beacon", cfg.beacon),

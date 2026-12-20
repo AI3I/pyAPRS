@@ -1,7 +1,9 @@
 """pyAPRS web administration app."""
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,6 +29,16 @@ from ..grid import grid_from_latlon, latlon_from_grid
 from ..policy import DigipeaterPolicy
 from ..runtime import aprs_is_passcode, parse_aprs_is_line, test_aprs_is_connection
 from ..direwolf import apply_kiss_params, direwolf_report, probe_kiss
+from ..upgrade_manager import (
+    detect_upgrade_availability,
+    queue_upgrade_request,
+    read_upgrade_status,
+    repo_root_from_config,
+    source_repo_root,
+    upgrade_paths,
+)
+
+LOG = logging.getLogger(__name__)
 from ..runtime import build_beacon_packet, test_kiss_tcp_connection
 from ..store import APRSHeardStore
 from ..web_server import HTTPRequest, HTTPResponse
@@ -68,6 +80,20 @@ class WebApp:
         self._config_path = Path(config_path) if config_path else None
         self.static_dir = _STATIC_DIR
         self._started_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        self._repo_root = repo_root_from_config(self._config_path)
+        self._upgrade_paths = upgrade_paths(self._repo_root)
+
+    async def handle_public_request(self, req: HTTPRequest) -> HTTPResponse | None:
+        """The public listener: everything except the console and admin API."""
+        path = req.path.rstrip("/") or "/"
+        if path == "/sysop" or path.startswith("/sysop/") or path == "/admin":
+            # Behind nginx /sysop never reaches this listener; directly, send
+            # the browser to the console's own port on the same host.
+            host = req.header("host").rsplit(":", 1)[0] or "localhost"
+            return HTTPResponse.redirect(f"http://{host}:{self._cfg.web.port}/")
+        if path == "/api/admin" or path.startswith("/api/admin/"):
+            return HTTPResponse.not_found()
+        return await self.handle_request(req)
 
     async def handle_request(self, req: HTTPRequest) -> HTTPResponse | None:
         path = req.path.rstrip("/") or "/"
@@ -77,7 +103,11 @@ class WebApp:
                 body=(_STATIC_DIR / "sysop.html").read_bytes(),
             )
         if path == "/api/health":
-            return HTTPResponse.json({"ok": True, "version": __version__})
+            return HTTPResponse.json({
+                "ok": True, "version": __version__,
+                "sysop_port": self._cfg.web.port,
+                "public_port": self._cfg.public_web.port if self._cfg.public_web.enabled else None,
+            })
         if path == "/api/activity" and req.method == "GET":
             return HTTPResponse.json(self._activity())
         if path == "/api/messages" and req.method == "GET":
@@ -175,6 +205,10 @@ class WebApp:
             if k.transport != "tcp":
                 return HTTPResponse.json({"ok": False, "error": "The radio connection is off."})
             return HTTPResponse.json(await apply_kiss_params(k.tcp_host, k.tcp_port, k, k.default_port))
+        if path.startswith("/api/admin/sa818"):
+            if not await self._authorized(req):
+                return HTTPResponse.json({"error": "Unauthorized"}, status=401)
+            return await self._sa818(req, path)
         if path == "/api/admin/kiss/test" and req.method == "POST":
             if not await self._authorized(req):
                 return HTTPResponse.json({"error": "Unauthorized"}, status=401)
@@ -257,6 +291,15 @@ class WebApp:
             if not await self._authorized(req):
                 return HTTPResponse.json({"error": "Unauthorized"}, status=401)
             return self._apply_micro_node_profile()
+        if path == "/api/admin/upgrade/status" and req.method == "GET":
+            if not await self._authorized(req):
+                return HTTPResponse.json({"error": "Unauthorized"}, status=401)
+            # git ls-remote reaches GitHub: keep it off the event loop (KISS/RF).
+            return HTTPResponse.json(await asyncio.to_thread(self._upgrade_status))
+        if path == "/api/admin/upgrade/request" and req.method == "POST":
+            if not await self._authorized(req):
+                return HTTPResponse.json({"error": "Unauthorized"}, status=401)
+            return await self._queue_upgrade(req)
         if path == "/api/admin/restart" and req.method == "POST":
             if not await self._authorized(req):
                 return HTTPResponse.json({"error": "Unauthorized"}, status=401)
@@ -500,6 +543,29 @@ class WebApp:
             "restart_required": True,
         })
 
+    async def _sa818(self, req: HTTPRequest, path: str) -> HTTPResponse:
+        """SA818 radio page: saved settings, read the radio, program it."""
+        from .. import sa818
+
+        if path == "/api/admin/sa818" and req.method == "GET":
+            return HTTPResponse.json(await asyncio.to_thread(sa818.report))
+        if path == "/api/admin/sa818/query" and req.method == "POST":
+            return HTTPResponse.json(await asyncio.to_thread(sa818.console_query))
+        if path == "/api/admin/sa818/program" and req.method == "POST":
+            try:
+                body = json.loads(req.body or b"{}")
+            except ValueError:
+                return HTTPResponse.json({"ok": False, "error": "Bad request."}, status=400)
+            if not isinstance(body, dict):
+                return HTTPResponse.json({"ok": False, "error": "Bad request."}, status=400)
+            result = await asyncio.to_thread(sa818.console_program, body)
+            if result.get("ok"):
+                c = result["config"]
+                LOG.info("SA818 programmed: rx %s tx %s tones %s/%s squelch %s %s",
+                         c["RX"], c["TX"], c["TX_TONE"], c["RX_TONE"], c["SQUELCH"], c["BW"])
+            return HTTPResponse.json(result)
+        return HTTPResponse.json({"error": "Not found"}, status=404)
+
     async def _direwolf_report(self) -> dict[str, Any]:
         k = self._cfg.kiss
         reach = await probe_kiss(k.tcp_host, k.tcp_port) if k.transport == "tcp" else {"ok": False, "off": True}
@@ -684,6 +750,31 @@ class WebApp:
                 },
             },
         }
+
+    def _upgrade_status(self) -> dict[str, Any]:
+        source = source_repo_root(self._repo_root)
+        return {
+            "status": read_upgrade_status(self._upgrade_paths.status_path),
+            "availability": detect_upgrade_availability(source, __version__),
+            "source_repo_root": str(source),
+            "log_path": str(self._upgrade_paths.log_path),
+            "service_unit": "pyaprs-upgrade.service",
+            "watch_unit": "pyaprs-upgrade.path",
+        }
+
+    async def _queue_upgrade(self, req: HTTPRequest) -> HTTPResponse:
+        if read_upgrade_status(self._upgrade_paths.status_path).get("state") == "running":
+            return HTTPResponse.json({"error": "an upgrade is already running"}, status=409)
+        sess = await self._session(req)
+        requested_by = sess.username.upper() if sess else "SYSOP"
+        request = queue_upgrade_request(
+            self._upgrade_paths.request_path,
+            requested_by=requested_by,
+            current_version=__version__,
+            source_repo_root=str(source_repo_root(self._repo_root)),
+        )
+        LOG.warning("upgrade: %s queued a software upgrade from %s", requested_by, __version__)
+        return HTTPResponse.json({"ok": True, "queued": True, "request": request})
 
     def _restart(self) -> HTTPResponse:
         if os.environ.get("PYAPRS_ALLOW_SELF_RESTART", "0") != "1":
